@@ -19,9 +19,9 @@ const fields = [
 
 type SettingsDraft = Record<keyof BreathingSettings, string>;
 
-export function createDefaultSettingsDraft(): SettingsDraft {
+export function createSettingsDraft(settings = DEFAULT_BREATHING_SETTINGS): SettingsDraft {
   return Object.fromEntries(
-    fields.map(({ key }) => [key, String(DEFAULT_BREATHING_SETTINGS[key])]),
+    fields.map(({ key }) => [key, String(settings[key])]),
   ) as SettingsDraft;
 }
 
@@ -104,7 +104,7 @@ export function BreathingSettingsPanel({ draft, onChange }: BreathingSettingsPan
           <Text style={styles.secondary}>Set either hold to 0 seconds to skip it.</Text>
           <Pressable
             accessibilityRole="button"
-            onPress={() => onChange(createDefaultSettingsDraft())}
+            onPress={() => onChange(createSettingsDraft())}
             style={({ pressed }) => [styles.reset, pressed && styles.pressed]}>
             <Text style={styles.resetLabel}>Restore defaults</Text>
           </Pressable>

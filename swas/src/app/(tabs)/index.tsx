@@ -1,6 +1,5 @@
 import { Image } from 'expo-image';
-import { Link } from 'expo-router';
-import { StatusBar } from 'expo-status-bar';
+import { Link, useIsFocused } from 'expo-router';
 import { useState } from 'react';
 import {
   KeyboardAvoidingView,
@@ -16,20 +15,26 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import {
   BreathingSettingsPanel,
-  createDefaultSettingsDraft,
+  createSettingsDraft,
   readSettingsDraft,
 } from '@/components/breathing-settings';
-import { getMood, MOODS, type MoodId } from '@/constants/moods';
+import { getMood, MOODS } from '@/constants/moods';
 import { SwasColors, SwasFonts } from '@/constants/swas-theme';
+import { useHydrated } from '@/hooks/use-hydrated';
+import { useSwas } from '@/state/swas-store';
+
+const swasMark = require('@/assets/branding/swas-mark.png');
+const libraryArtwork = require('@/assets/moods/meditation.jpg');
 
 type MoodCardProps = {
   mood: (typeof MOODS)[number];
   minHeight: number;
+  wide: boolean;
   selected: boolean;
   onSelect: () => void;
 };
 
-function MoodCard({ mood, minHeight, selected, onSelect }: MoodCardProps) {
+function MoodCard({ mood, minHeight, wide, selected, onSelect }: MoodCardProps) {
   return (
     <Pressable
       accessibilityLabel={mood.name}
@@ -38,10 +43,11 @@ function MoodCard({ mood, minHeight, selected, onSelect }: MoodCardProps) {
       onPress={onSelect}
       style={({ pressed }) => [
         styles.cardFrame,
+        wide && styles.wideFrame,
         selected && styles.cardFrameSelected,
         pressed && styles.cardPressed,
       ]}>
-      <View style={[styles.card, { backgroundColor: mood.backgroundColor, minHeight }]}>
+      <View style={[styles.card, wide && styles.wideCard, { backgroundColor: mood.backgroundColor, minHeight }]}>
         <Image
           accessible={false}
           source={mood.artwork}
@@ -62,12 +68,22 @@ function MoodCard({ mood, minHeight, selected, onSelect }: MoodCardProps) {
 }
 
 export default function HomeScreen() {
-  const { fontScale } = useWindowDimensions();
-  const cardMinHeight = Math.max(104, 84 * fontScale);
-  const [moodId, setMoodId] = useState<MoodId>('unwind');
-  const [draft, setDraft] = useState(createDefaultSettingsDraft);
+  const { fontScale, width } = useWindowDimensions();
+  const focused = useIsFocused();
+  const hydrated = useHydrated();
+  const wide = hydrated && width >= 1050;
+  const cardMinHeight = Math.max(wide ? 164 : 92, 84 * fontScale);
+  const { moodId, sessionSettings, setMoodId, setSessionSettings } = useSwas();
+  const [localDraft, setLocalDraft] = useState<ReturnType<typeof createSettingsDraft>>();
+  const draft = localDraft ?? createSettingsDraft(sessionSettings);
   const mood = getMood(moodId);
   const settings = readSettingsDraft(draft);
+
+  const changeSettings = (next: typeof draft) => {
+    setLocalDraft(next);
+    const valid = readSettingsDraft(next);
+    if (valid) setSessionSettings(valid);
+  };
 
   const startControl = (
     <Pressable
@@ -85,8 +101,9 @@ export default function HomeScreen() {
   );
 
   return (
-    <SafeAreaView style={styles.screen}>
-      <StatusBar style="dark" />
+    <SafeAreaView
+      edges={['top', 'left', 'right']}
+      style={[styles.screen, Platform.OS === 'web' && !focused && styles.inactive]}>
       <KeyboardAvoidingView
         style={styles.body}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -94,27 +111,42 @@ export default function HomeScreen() {
           style={styles.scroll}
           contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled">
-          <View style={styles.page}>
+          <View style={[styles.page, wide && styles.widePage]}>
             <View style={styles.header}>
-              <Text style={styles.wordmark}>swas</Text>
+              <View style={styles.brand}>
+                <Image accessible={false} source={swasMark} style={styles.mark} contentFit="contain" />
+                <Text style={styles.wordmark}>swas</Text>
+              </View>
               <Text accessibilityRole="header" style={styles.title}>
                 Choose a mood
               </Text>
             </View>
 
-            <View role="radiogroup" accessibilityLabel="Session mood" style={styles.moodList}>
+            <View
+              role="radiogroup"
+              accessibilityLabel="Session mood"
+              style={[styles.moodList, wide && styles.wideMoodList]}>
               {MOODS.map((option) => (
                 <MoodCard
                   key={option.id}
                   mood={option}
                   minHeight={cardMinHeight}
+                  wide={wide}
                   selected={option.id === mood.id}
                   onSelect={() => setMoodId(option.id)}
                 />
               ))}
             </View>
 
-            <BreathingSettingsPanel draft={draft} onChange={setDraft} />
+            <BreathingSettingsPanel draft={draft} onChange={changeSettings} />
+            <Link href="/library" asChild>
+              <Pressable accessibilityLabel="Explore the practice library" style={styles.libraryCard}>
+                <Image accessible={false} source={libraryArtwork} style={StyleSheet.absoluteFill} contentFit="cover" />
+                <View style={[StyleSheet.absoluteFill, styles.libraryShade]} />
+                <Text accessibilityRole="header" style={styles.libraryTitle}>Practice library</Text>
+                <Text style={styles.libraryDescription}>Find a guided practice</Text>
+              </Pressable>
+            </Link>
           </View>
         </ScrollView>
         <View style={styles.footer}>
@@ -141,41 +173,45 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: SwasColors.paper,
   },
+  inactive: { display: 'none' },
   body: { flex: 1 },
   scroll: { flex: 1 },
   scrollContent: {
     flexGrow: 1,
     alignItems: 'center',
-    justifyContent: 'center',
     paddingHorizontal: 18,
-    paddingVertical: 18,
+    paddingTop: 22,
+    paddingBottom: 22,
   },
   page: {
     width: '100%',
     maxWidth: 444,
   },
+  widePage: { maxWidth: 948 },
   header: {
-    alignItems: 'center',
-    gap: 11,
-    marginBottom: 20,
+    alignItems: 'flex-start',
+    gap: 9,
+    paddingHorizontal: 3,
+    marginBottom: 15,
   },
+  brand: { flexDirection: 'row', alignItems: 'center', gap: 3 },
+  mark: { width: 38, height: 38 },
   wordmark: {
     fontFamily: SwasFonts.display,
-    fontSize: 42,
-    letterSpacing: 4,
+    fontSize: 32,
+    letterSpacing: 2,
     color: SwasColors.ink,
-    textAlign: 'center',
   },
   title: {
     fontFamily: SwasFonts.display,
     fontSize: 40,
     lineHeight: 46,
     color: SwasColors.ink,
-    textAlign: 'center',
   },
   moodList: {
     gap: 6,
   },
+  wideMoodList: { flexDirection: 'row', gap: 10 },
   cardFrame: {
     borderWidth: 1.5,
     borderColor: 'transparent',
@@ -185,6 +221,7 @@ const styles = StyleSheet.create({
   cardFrameSelected: {
     borderColor: SwasColors.plum,
   },
+  wideFrame: { flex: 1 },
   cardPressed: { opacity: 0.85 },
   card: {
     aspectRatio: 2.9,
@@ -194,6 +231,7 @@ const styles = StyleSheet.create({
     borderRadius: 15,
     paddingHorizontal: 22,
   },
+  wideCard: { aspectRatio: 1.55 },
   moodName: {
     fontFamily: SwasFonts.display,
     fontSize: 37,
@@ -216,6 +254,27 @@ const styles = StyleSheet.create({
   checkmark: {
     fontSize: 17,
     color: SwasColors.cream,
+  },
+  libraryCard: {
+    overflow: 'hidden',
+    borderRadius: 18,
+    marginTop: 16,
+    marginHorizontal: 3,
+    backgroundColor: SwasColors.deepPlum,
+    paddingVertical: 20,
+    paddingHorizontal: 20,
+  },
+  libraryShade: { backgroundColor: 'rgba(40, 22, 50, 0.66)' },
+  libraryTitle: {
+    color: SwasColors.cream,
+    fontFamily: SwasFonts.display,
+    fontSize: 30,
+  },
+  libraryDescription: {
+    color: SwasColors.cream,
+    fontFamily: SwasFonts.strong,
+    fontSize: 14,
+    marginTop: 5,
   },
   footer: {
     alignItems: 'center',

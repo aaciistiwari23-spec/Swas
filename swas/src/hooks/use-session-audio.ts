@@ -142,11 +142,19 @@ function startNativeAudio(
   }
 }
 
-export function useSessionAudio(isRunning: boolean, startedAt: number, plan: BreathingPlan) {
+type SessionAudioOptions = {
+  runId: string;
+  active: boolean;
+  paused: boolean;
+  getElapsedMs: () => number;
+  plan: BreathingPlan;
+};
+
+export function useSessionAudio({ runId, active, paused, getElapsedMs, plan }: SessionAudioOptions) {
   const activePlayback = useRef<Playback | null>(null);
   const [sound, setSound] = useState<SoundChoice | null>(null);
   const [soundError, setSoundError] = useState<string | null>(null);
-  const session = isRunning ? startedAt : null;
+  const session = active ? runId : null;
   const [previousSession, setPreviousSession] = useState(session);
 
   if (previousSession !== session) {
@@ -173,17 +181,21 @@ export function useSessionAudio(isRunning: boolean, startedAt: number, plan: Bre
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (state) => {
-      if (state !== 'active') stopSound();
+      if (state === 'background' || state === 'inactive') stopPlayback();
     });
     return () => subscription.remove();
-  }, [stopSound]);
+  }, [stopPlayback]);
+
+  useEffect(() => {
+    if (paused) stopPlayback();
+  }, [paused, stopPlayback]);
 
   useEffect(() => {
     if (session !== null) return stopPlayback;
   }, [session, stopPlayback]);
 
-  const selectSound = (choice: SoundChoice) => {
-    if (!isRunning || activePlayback.current?.choice === choice) return;
+  const playSound = (choice: SoundChoice) => {
+    if (!active || activePlayback.current?.choice === choice) return;
 
     stopPlayback();
     const playback: Playback = { choice };
@@ -210,7 +222,7 @@ export function useSessionAudio(isRunning: boolean, startedAt: number, plan: Bre
       const tick = () => {
         if (!isCurrent()) return;
         const now = performance.now();
-        const elapsed = Math.max(0, now - startedAt);
+        const elapsed = getElapsedMs();
         if (elapsed >= plan.durationMs) {
           stopSound();
           return;
@@ -239,5 +251,20 @@ export function useSessionAudio(isRunning: boolean, startedAt: number, plan: Bre
     }
   };
 
-  return { sound, selectSound, stopSound, soundError };
+  const selectSound = (choice: SoundChoice) => {
+    if (!active) return;
+    if (paused) {
+      stopPlayback();
+      setSound(choice);
+      setSoundError(null);
+    } else {
+      playSound(choice);
+    }
+  };
+
+  const resumeSound = () => {
+    if (sound !== null) playSound(sound);
+  };
+
+  return { sound, selectSound, pauseSound: stopPlayback, resumeSound, stopSound, soundError };
 }

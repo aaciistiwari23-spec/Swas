@@ -1,12 +1,9 @@
-import { useSyncExternalStore } from 'react';
 import { useColorScheme as useRNColorScheme } from 'react-native';
 
-const subscribe = () => () => {};
-const getClientSnapshot = () => true;
-const getServerSnapshot = () => false;
+import { useHydrated } from '@/hooks/use-hydrated';
 
 export function useColorScheme() {
-  const hasHydrated = useSyncExternalStore(subscribe, getClientSnapshot, getServerSnapshot);
+  const hasHydrated = useHydrated();
   const colorScheme = useRNColorScheme();
 
   return hasHydrated ? colorScheme : 'light';

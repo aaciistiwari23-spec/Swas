@@ -1,6 +1,6 @@
 import { Stack, useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AccessibilityInfo,
   Animated,
@@ -25,8 +25,11 @@ import {
   parseBreathingSettings,
 } from '@/constants/breathing-session';
 import { getMood, type Mood } from '@/constants/moods';
+import { getPractice } from '@/constants/practices';
 import { SwasColors, SwasFonts } from '@/constants/swas-theme';
 import { type SoundChoice, useSessionAudio } from '@/hooks/use-session-audio';
+import { formatSessionCountdown, useSessionClock, useSessionReducedMotion } from '@/hooks/use-session-clock';
+import { useSwas } from '@/state/swas-store';
 
 const SECOND = 1_000;
 const RESTING_SCALE = 0.82;
@@ -40,7 +43,7 @@ const SOUNDS: { value: SoundChoice; label: string }[] = [
 const FRAME_SPACING_MS = 500;
 const easeBreath = Easing.inOut(Easing.sin);
 
-type SessionParams = Partial<Record<keyof BreathingSettings | 'mood', string | string[]>>;
+type SessionParams = Partial<Record<keyof BreathingSettings | 'mood' | 'practiceId', string | string[]>>;
 
 function createFlowerFrames(plan: BreathingPlan) {
   const times = [0];
@@ -63,37 +66,70 @@ function createFlowerFrames(plan: BreathingPlan) {
 
 export default function SessionRoute() {
   const params = useLocalSearchParams<SessionParams>();
-  const settings = parseBreathingSettings(params);
-  const mood = getMood(params.mood);
+  const practice = getPractice(params.practiceId);
+  const breathingPractice = practice?.kind === 'breathing' ? practice : undefined;
+  const settings = breathingPractice?.settings ?? parseBreathingSettings(params);
+  const mood = getMood(breathingPractice?.mood ?? params.mood);
+  const title = breathingPractice?.title ?? mood.name;
 
   return (
     <>
-      <Stack.Screen options={{ title: `${mood.name} · Swas` }} />
-      <SessionScreen key={`${mood.id}:${JSON.stringify(settings)}`} mood={mood} settings={settings} />
+      <Stack.Screen options={{ title: `${title} · Swas` }} />
+      <SessionScreen
+        key={`${mood.id}:${breathingPractice?.id ?? ''}:${JSON.stringify(settings)}`}
+        mood={mood}
+        practiceId={breathingPractice?.id}
+        settings={settings}
+        title={title}
+      />
     </>
   );
 }
 
-function SessionScreen({ mood, settings }: { mood: Mood; settings: BreathingSettings }) {
+type SessionScreenProps = {
+  mood: Mood;
+  practiceId?: string;
+  settings: BreathingSettings;
+  title: string;
+};
+
+function SessionScreen({ mood, practiceId, settings, title }: SessionScreenProps) {
   const router = useRouter();
   const focused = useIsFocused();
   const { width, height } = useWindowDimensions();
+  const { recordSession } = useSwas();
   const [plan] = useState(() => createBreathingPlan(settings));
-  const [startedAt, setStartedAt] = useState(() => performance.now());
-  const [elapsedMs, setElapsedMs] = useState(0);
-  const [reduceMotion, setReduceMotion] = useState(true);
+  const reduceMotion = useSessionReducedMotion();
   const [timeline] = useState(() => new Animated.Value(0));
 
-  const complete = elapsedMs >= plan.durationMs;
-  const { sound, selectSound, stopSound, soundError } = useSessionAudio(focused && !complete, startedAt, plan);
+  const onComplete = useCallback(({ id, completedAt }: { id: string; completedAt: string }) => {
+    recordSession({
+      id,
+      completedAt,
+      durationSeconds: plan.durationMs / SECOND,
+      title: practiceId ? title : `${mood.name} breathing`,
+      mood: mood.id,
+      kind: 'breathing',
+      practiceId,
+    });
+  }, [mood.id, mood.name, plan.durationMs, practiceId, recordSession, title]);
+
+  const getNextCueDelay = useCallback((elapsed: number) => {
+    const { phase: currentPhase, elapsedInPhaseMs } = getBreathPhase(plan, elapsed);
+    return currentPhase.durationMs - elapsedInPhaseMs;
+  }, [plan]);
+  const clock = useSessionClock({ durationMs: plan.durationMs, focused, getNextCueDelay, onComplete });
+  const { runId, complete, elapsedMs, paused, getElapsedMs } = clock;
+  const { sound, selectSound, pauseSound, resumeSound, stopSound, soundError } = useSessionAudio({
+    runId,
+    active: focused && !complete,
+    paused,
+    getElapsedMs,
+    plan,
+  });
   const { phase } = getBreathPhase(plan, elapsedMs);
   const sessionPrompt = complete ? 'Session complete' : phase.label;
-  const remainingSeconds = Math.ceil((plan.durationMs - elapsedMs) / SECOND);
-  const minutes = Math.floor(remainingSeconds / 60);
-  const seconds = remainingSeconds % 60;
-  const countdown = `${minutes}:${String(seconds).padStart(2, '0')}`;
-  const minuteLabel = minutes > 0 ? `${minutes} ${minutes === 1 ? 'minute' : 'minutes'} ` : '';
-  const remainingLabel = `${minuteLabel}${seconds} ${seconds === 1 ? 'second' : 'seconds'} remaining`;
+  const countdown = formatSessionCountdown(plan.durationMs, elapsedMs);
   const flowerSize = Math.max(124, Math.min(width - 48, height * 0.43, 362));
   const petalHeight = flowerSize * 0.53;
   const stillFlower = complete || reduceMotion;
@@ -120,61 +156,6 @@ function SessionScreen({ mood, settings }: { mood: Mood; settings: BreathingSett
   );
 
   useEffect(() => {
-    let receivedChange = false;
-    let mounted = true;
-    const subscription = AccessibilityInfo.addEventListener('reduceMotionChanged', (enabled) => {
-      receivedChange = true;
-      setReduceMotion(enabled);
-    });
-
-    AccessibilityInfo.isReduceMotionEnabled().then((enabled) => {
-      if (mounted && !receivedChange) {
-        setReduceMotion(enabled);
-      }
-    }).catch(() => {
-      // Keep the flower still if the preference cannot be read.
-    });
-
-    return () => {
-      mounted = false;
-      subscription?.remove();
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!focused) {
-      return;
-    }
-
-    let timeout: ReturnType<typeof setTimeout>;
-    const updateClock = () => {
-      const elapsed = Math.min(plan.durationMs, performance.now() - startedAt);
-      setElapsedMs(elapsed);
-
-      const remaining = plan.durationMs - elapsed;
-      if (remaining > 0) {
-        const { phase: currentPhase, elapsedInPhaseMs } = getBreathPhase(plan, elapsed);
-        const nextSecond = remaining % SECOND || SECOND;
-        const nextPhase = currentPhase.durationMs - elapsedInPhaseMs;
-        const nextUpdate = Math.min(nextSecond, nextPhase, remaining);
-        timeout = setTimeout(updateClock, Math.max(1, Math.ceil(nextUpdate)));
-      }
-    };
-
-    timeout = setTimeout(updateClock, 0);
-    const subscription = AppState.addEventListener('change', (state) => {
-      if (state === 'active') {
-        clearTimeout(timeout);
-        updateClock();
-      }
-    });
-    return () => {
-      clearTimeout(timeout);
-      subscription.remove();
-    };
-  }, [focused, plan, startedAt]);
-
-  useEffect(() => {
     if (!focused || reduceMotion) {
       return;
     }
@@ -183,11 +164,11 @@ function SessionScreen({ mood, settings }: { mood: Mood; settings: BreathingSett
     const syncFlower = () => {
       animation?.stop();
 
-      const elapsed = Math.min(plan.durationMs, performance.now() - startedAt);
+      const elapsed = getElapsedMs();
       const cyclePosition = elapsed % plan.cycleMs;
       const duration = Math.min(plan.cycleMs - cyclePosition, plan.durationMs - elapsed);
       timeline.setValue(cyclePosition);
-      if (duration > 0) {
+      if (!paused && !complete && duration > 0) {
         animation = Animated.timing(timeline, {
           toValue: cyclePosition + duration,
           duration: Math.ceil(duration),
@@ -214,29 +195,39 @@ function SessionScreen({ mood, settings }: { mood: Mood; settings: BreathingSett
       animation?.stop();
       subscription.remove();
     };
-  }, [focused, plan, reduceMotion, startedAt, timeline]);
+  }, [complete, focused, getElapsedMs, paused, plan, reduceMotion, runId, timeline]);
 
   useEffect(() => {
     if (focused && Platform.OS === 'ios') {
-      AccessibilityInfo.announceForAccessibilityWithOptions(sessionPrompt, { queue: true });
+      AccessibilityInfo.announceForAccessibilityWithOptions(paused ? 'Session paused' : sessionPrompt, { queue: true });
     }
-  }, [focused, sessionPrompt]);
+  }, [focused, paused, sessionPrompt]);
 
   const endSession = () => {
+    clock.pause();
     stopSound();
-    router.dismissTo('/');
+    if (practiceId) router.dismissTo('/library');
+    else router.dismissTo('/');
   };
 
   const restartSession = () => {
     stopSound();
-    setElapsedMs(0);
-    setStartedAt(performance.now());
+    clock.restart();
+  };
+
+  const togglePause = () => {
+    if (paused) {
+      if (clock.resume()) resumeSound();
+    } else {
+      clock.pause();
+      pauseSound();
+    }
   };
 
   return (
     <View style={[styles.screen, { backgroundColor: mood.backgroundColor }]}>
       <StatusBar style="light" />
-      <MoodAtmosphere mood={mood} motionEnabled={focused && !reduceMotion} />
+      <MoodAtmosphere mood={mood} motionEnabled={focused && !reduceMotion && !paused && !complete} />
 
       <SafeAreaView style={styles.safeArea}>
         <ScrollView
@@ -245,7 +236,7 @@ function SessionScreen({ mood, settings }: { mood: Mood; settings: BreathingSett
           showsVerticalScrollIndicator={false}
         >
           <View style={styles.frame}>
-            <Text accessibilityRole="header" style={styles.mood}>{mood.name}</Text>
+            <Text accessibilityRole="header" style={styles.mood}>{title}</Text>
 
             <View style={styles.center}>
               <Animated.View
@@ -292,8 +283,12 @@ function SessionScreen({ mood, settings }: { mood: Mood; settings: BreathingSett
               {complete ? (
                 <Text style={styles.reflection}>Take a moment to notice how you feel.</Text>
               ) : (
-                <Text accessibilityLabel={remainingLabel} accessibilityRole="timer" style={styles.timer}>
-                  {countdown}
+                <Text
+                  accessibilityLabel={paused ? `Paused, ${countdown.label}` : countdown.label}
+                  accessibilityRole="timer"
+                  style={styles.timer}
+                >
+                  {paused ? `Paused · ${countdown.text}` : countdown.text}
                 </Text>
               )}
             </View>
@@ -353,13 +348,23 @@ function SessionScreen({ mood, settings }: { mood: Mood; settings: BreathingSett
                   >
                     <Text style={styles.controlLabel}>Begin again</Text>
                   </Pressable>
-                ) : null}
+                ) : (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={togglePause}
+                    style={({ pressed }) => [styles.control, accentBorder, pressed && styles.pressed]}
+                  >
+                    <Text style={styles.controlLabel}>{paused ? 'Resume' : 'Pause'}</Text>
+                  </Pressable>
+                )}
                 <Pressable
                   accessibilityRole="button"
                   onPress={endSession}
                   style={({ pressed }) => [styles.control, pressed && styles.pressed]}
                 >
-                  <Text style={styles.controlLabel}>{complete ? 'Back to moods' : 'End session'}</Text>
+                  <Text style={styles.controlLabel}>
+                    {complete ? (practiceId ? 'Back to library' : 'Back to moods') : 'End session'}
+                  </Text>
                 </Pressable>
               </View>
             </View>

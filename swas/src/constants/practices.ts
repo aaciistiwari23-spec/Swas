@@ -1,0 +1,152 @@
+import type { BreathingSettings } from '@/constants/breathing-session';
+import type { MoodId } from '@/constants/moods';
+
+export type PracticeGoal = 'rest' | 'reset' | 'focus';
+
+type PracticeDetails = {
+  id: string;
+  title: string;
+  description: string;
+  mood: MoodId;
+  durationMinutes: number;
+  goal: PracticeGoal;
+};
+
+export type Practice = PracticeDetails & (
+  | { kind: 'breathing'; settings: BreathingSettings }
+  | { kind: 'mindfulness'; steps: { label: string; cue: string }[] }
+);
+
+export const PRACTICES: readonly Practice[] = [
+  {
+    id: 'arrive-here',
+    title: 'Arrive here',
+    description: 'A brief pause to feel where you are and choose what comes next.',
+    mood: 'reset',
+    durationMinutes: 3,
+    goal: 'reset',
+    kind: 'mindfulness',
+    steps: [
+      { label: 'Feel supported', cue: 'Notice where your feet rest or where your seat supports you. Let your weight settle there.' },
+      { label: 'Listen and notice', cue: 'Listen for one sound nearby and one farther away. Notice when each sound changes or fades.' },
+      { label: 'Look ahead', cue: 'Let your eyes rest on something near you. Choose one small thing you’d like to do when this pause ends.' },
+    ],
+  },
+  {
+    id: 'evening-exhale',
+    title: 'Evening exhale',
+    description: 'An unhurried rhythm with a little extra time to breathe out.',
+    mood: 'unwind',
+    durationMinutes: 5,
+    goal: 'rest',
+    kind: 'breathing',
+    settings: { sessionMinutes: 5, inhaleSeconds: 4, holdAfterInhaleSeconds: 0, exhaleSeconds: 6, holdAfterExhaleSeconds: 0 },
+  },
+  {
+    id: 'steady-rhythm',
+    title: 'Steady rhythm',
+    description: 'Even breaths to give your attention one simple place to rest.',
+    mood: 'focus',
+    durationMinutes: 4,
+    goal: 'focus',
+    kind: 'breathing',
+    settings: { sessionMinutes: 4, inhaleSeconds: 4, holdAfterInhaleSeconds: 0, exhaleSeconds: 4, holdAfterExhaleSeconds: 0 },
+  },
+  {
+    id: 'let-the-day-settle',
+    title: 'Let the day settle',
+    description: 'Move your attention through the body at the end of the day.',
+    mood: 'unwind',
+    durationMinutes: 4,
+    goal: 'rest',
+    kind: 'mindfulness',
+    steps: [
+      { label: 'Rest your hands', cue: 'Place your hands wherever they feel comfortable. Notice their weight and the temperature of what they touch.' },
+      { label: 'Notice your shoulders', cue: 'Bring your attention to the tops of your shoulders. Let them move a little if that feels good.' },
+      { label: 'Feel your face', cue: 'Notice your jaw, your eyes, and the space between your eyebrows. Allow your expression to settle.' },
+      { label: 'Leave a little space', cue: 'Feel your body resting here as a whole. Set aside one thing that can wait until tomorrow.' },
+    ],
+  },
+  {
+    id: 'one-minute-pause',
+    title: 'One-minute pause',
+    description: 'A simple breathing break between parts of your day.',
+    mood: 'reset',
+    durationMinutes: 1,
+    goal: 'reset',
+    kind: 'breathing',
+    settings: { sessionMinutes: 1, inhaleSeconds: 3, holdAfterInhaleSeconds: 0, exhaleSeconds: 4, holdAfterExhaleSeconds: 0 },
+  },
+  {
+    id: 'follow-a-sound',
+    title: 'Follow a sound',
+    description: 'Use the sounds around you as a gentle point of attention.',
+    mood: 'focus',
+    durationMinutes: 3,
+    goal: 'focus',
+    kind: 'mindfulness',
+    steps: [
+      { label: 'Listen openly', cue: 'Notice any sound you can hear, or a sensation you can feel. Let your attention rest there for a moment.' },
+      { label: 'Notice the changes', cue: 'See if the sound or sensation stays steady, pulses, or fades. When attention wanders, gently return to it.' },
+      { label: 'Widen your attention', cue: 'Take in more of what’s around you. Notice how the sound or sensation fits into the rest of the room.' },
+    ],
+  },
+  {
+    id: 'five-small-notices',
+    title: 'Five small notices',
+    description: 'Take a slower look at an ordinary moment through your senses.',
+    mood: 'reset',
+    durationMinutes: 5,
+    goal: 'reset',
+    kind: 'mindfulness',
+    steps: [
+      { label: 'Notice a color', cue: 'Find a color near you and let your eyes rest on its lighter and darker parts. You can also bring a familiar color to mind.' },
+      { label: 'Notice a texture', cue: 'Feel a surface you’re already touching. Pay attention to whether it feels smooth, soft, cool, or something else.' },
+      { label: 'Notice a sound', cue: 'Listen to what arrives naturally. If it’s quiet, notice what the quiet feels like to you.' },
+      { label: 'Notice the air', cue: 'Feel the air on your skin. You might also notice a scent, a taste, or a change in temperature.' },
+      { label: 'Notice what stayed', cue: 'Of everything you noticed, choose one detail to carry into the next part of your day.' },
+    ],
+  },
+  {
+    id: 'before-the-next-task',
+    title: 'Before the next task',
+    description: 'Clear a little space to begin one thing with your full attention.',
+    mood: 'focus',
+    durationMinutes: 2,
+    goal: 'focus',
+    kind: 'mindfulness',
+    steps: [
+      { label: 'Set down the last task', cue: 'Think of what you were just doing. If something still needs you, give yourself a short reminder and then let it wait.' },
+      { label: 'Choose a first step', cue: 'Picture the next thing you want to do. Find one small action that would make a good beginning.' },
+    ],
+  },
+  {
+    id: 'room-to-rest',
+    title: 'Room to rest',
+    description: 'Ease into a slower pace with a brief pause after each breath in.',
+    mood: 'unwind',
+    durationMinutes: 4,
+    goal: 'rest',
+    kind: 'breathing',
+    settings: { sessionMinutes: 4, inhaleSeconds: 4, holdAfterInhaleSeconds: 2, exhaleSeconds: 6, holdAfterExhaleSeconds: 0 },
+  },
+  {
+    id: 'yours-to-choose',
+    title: 'Yours to choose',
+    description: 'A short reflection on what you can influence and what you can let be.',
+    mood: 'focus',
+    durationMinutes: 3,
+    goal: 'focus',
+    kind: 'mindfulness',
+    steps: [
+      { label: 'Name what is here', cue: 'Think of one situation you’re carrying. Describe it to yourself in one plain sentence.' },
+      { label: 'Find what you can choose', cue: 'Notice one part of the situation you can influence through your own words or actions.' },
+      { label: 'Take one small action', cue: 'Pick one action you can take today. Let the rest of the situation sit for a moment.' },
+    ],
+  },
+];
+
+export function getPractice(id: string | string[] | undefined): Practice | undefined {
+  const practiceId = Array.isArray(id) ? id[0] : id;
+  return PRACTICES.find((practice) => practice.id === practiceId);
+}
