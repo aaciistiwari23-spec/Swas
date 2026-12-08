@@ -148,10 +148,20 @@ type SessionAudioOptions = {
   paused: boolean;
   getElapsedMs: () => number;
   plan: BreathingPlan;
+  soundLevel: number;
 };
 
-export function useSessionAudio({ runId, active, paused, getElapsedMs, plan }: SessionAudioOptions) {
+export function useSessionAudio({
+  runId,
+  active,
+  paused,
+  getElapsedMs,
+  plan,
+  soundLevel,
+}: SessionAudioOptions) {
   const activePlayback = useRef<Playback | null>(null);
+  const boundedLevel = Number.isFinite(soundLevel) ? Math.min(1, Math.max(0, soundLevel)) : 0;
+  const liveSoundLevel = useRef(boundedLevel);
   const [sound, setSound] = useState<SoundChoice | null>(null);
   const [soundError, setSoundError] = useState<string | null>(null);
   const session = active ? runId : null;
@@ -178,6 +188,10 @@ export function useSessionAudio({ runId, active, paused, getElapsedMs, plan }: S
     setSound(null);
     setSoundError(null);
   }, [stopPlayback]);
+
+  useEffect(() => {
+    liveSoundLevel.current = boundedLevel;
+  }, [boundedLevel]);
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (state) => {
@@ -228,7 +242,8 @@ export function useSessionAudio({ runId, active, paused, getElapsedMs, plan }: S
           return;
         }
 
-        const gain = phaseGain(plan, elapsed) * smoothRamp((now - readyAt) / STARTUP_FADE_MS);
+        const fadeIn = smoothRamp((now - readyAt) / STARTUP_FADE_MS);
+        const gain = phaseGain(plan, elapsed) * fadeIn * liveSoundLevel.current;
         if (gain !== previousGain) {
           updateGain(gain);
           previousGain = gain;

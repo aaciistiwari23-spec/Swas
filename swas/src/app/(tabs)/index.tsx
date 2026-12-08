@@ -18,6 +18,8 @@ import {
   createSettingsDraft,
   readSettingsDraft,
 } from '@/components/breathing-settings';
+import { SavedRoutines } from '@/components/saved-routines';
+import { useWebRadioGroup, type RadioKeyboardProps } from '@/components/today-radio-group';
 import { getMood, MOODS } from '@/constants/moods';
 import { SwasColors, SwasFonts } from '@/constants/swas-theme';
 import { useHydrated } from '@/hooks/use-hydrated';
@@ -25,29 +27,38 @@ import { useSwas } from '@/state/swas-store';
 
 const swasMark = require('@/assets/branding/swas-mark.png');
 const libraryArtwork = require('@/assets/moods/meditation.jpg');
+const moodIds = MOODS.map(({ id }) => id);
 
 type MoodCardProps = {
   mood: (typeof MOODS)[number];
   minHeight: number;
-  wide: boolean;
+  columns: 1 | 2 | 3;
   selected: boolean;
   onSelect: () => void;
+  keyboard: RadioKeyboardProps;
 };
 
-function MoodCard({ mood, minHeight, wide, selected, onSelect }: MoodCardProps) {
+function MoodCard({ mood, minHeight, columns, selected, onSelect, keyboard }: MoodCardProps) {
   return (
     <Pressable
+      {...keyboard}
       accessibilityLabel={mood.name}
       accessibilityRole="radio"
       aria-checked={selected}
       onPress={onSelect}
       style={({ pressed }) => [
         styles.cardFrame,
-        wide && styles.wideFrame,
+        columns === 2 && styles.twoColumnFrame,
+        columns === 3 && styles.threeColumnFrame,
         selected && styles.cardFrameSelected,
         pressed && styles.cardPressed,
       ]}>
-      <View style={[styles.card, wide && styles.wideCard, { backgroundColor: mood.backgroundColor, minHeight }]}>
+      <View style={[
+        styles.card,
+        columns === 1 && styles.singleColumnCard,
+        columns === 3 && styles.desktopCard,
+        { backgroundColor: mood.backgroundColor, minHeight },
+      ]}>
         <Image
           accessible={false}
           source={mood.artwork}
@@ -72,11 +83,17 @@ export default function HomeScreen() {
   const focused = useIsFocused();
   const hydrated = useHydrated();
   const wide = hydrated && width >= 1050;
-  const cardMinHeight = Math.max(wide ? 164 : 92, 84 * fontScale);
-  const { moodId, sessionSettings, setMoodId, setSessionSettings } = useSwas();
+  const singleColumn = fontScale >= 1.6 || (hydrated && width < 300);
+  const columns = singleColumn ? 1 : wide ? 3 : 2;
+  const cardMinHeight = Math.max(wide ? 132 : 89, 72 * fontScale);
+  const {
+    moodId, sessionSettings, cueStyle, routines, setMoodId, setSessionSettings,
+    setCueStyle, saveRoutine, removeRoutine,
+  } = useSwas();
   const [localDraft, setLocalDraft] = useState<ReturnType<typeof createSettingsDraft>>();
   const draft = localDraft ?? createSettingsDraft(sessionSettings);
   const mood = getMood(moodId);
+  const moodRadio = useWebRadioGroup(moodIds, mood.id, setMoodId);
   const settings = readSettingsDraft(draft);
 
   const changeSettings = (next: typeof draft) => {
@@ -125,20 +142,31 @@ export default function HomeScreen() {
             <View
               role="radiogroup"
               accessibilityLabel="Session mood"
-              style={[styles.moodList, wide && styles.wideMoodList]}>
-              {MOODS.map((option) => (
+              style={[styles.moodList, columns > 1 && styles.moodGrid]}>
+              {MOODS.map((option, index) => (
                 <MoodCard
                   key={option.id}
                   mood={option}
                   minHeight={cardMinHeight}
-                  wide={wide}
+                  columns={columns}
                   selected={option.id === mood.id}
                   onSelect={() => setMoodId(option.id)}
+                  keyboard={moodRadio(index)}
                 />
               ))}
             </View>
 
-            <BreathingSettingsPanel draft={draft} onChange={changeSettings} />
+            <BreathingSettingsPanel
+              draft={draft}
+              onChange={changeSettings}
+              mood={mood}
+              cueStyle={cueStyle}
+              onCueStyleChange={setCueStyle}
+              onSaveRoutine={settings
+                ? (name) => saveRoutine({ name, moodId: mood.id, sessionSettings: settings, cueStyle })
+                : undefined}
+            />
+            <SavedRoutines routines={routines} onRemove={removeRoutine} />
             <Link href="/library" asChild>
               <Pressable accessibilityLabel="Explore the practice library" style={styles.libraryCard}>
                 <Image accessible={false} source={libraryArtwork} style={StyleSheet.absoluteFill} contentFit="cover" />
@@ -157,7 +185,13 @@ export default function HomeScreen() {
           )}
           <View style={[styles.startButtonFrame, !settings && styles.startButtonDisabled]}>
             {settings ? (
-              <Link href={{ pathname: '/session', params: { mood: mood.id, ...settings } }} asChild>
+              <Link
+                href={{ pathname: '/session', params: {
+                  mood: mood.id,
+                  ...settings,
+                  ...(cueStyle ? { cue: cueStyle } : {}),
+                } }}
+                asChild>
                 {startControl}
               </Link>
             ) : startControl}
@@ -209,9 +243,9 @@ const styles = StyleSheet.create({
     color: SwasColors.ink,
   },
   moodList: {
-    gap: 6,
+    gap: 8,
   },
-  wideMoodList: { flexDirection: 'row', gap: 10 },
+  moodGrid: { flexDirection: 'row', flexWrap: 'wrap' },
   cardFrame: {
     borderWidth: 1.5,
     borderColor: 'transparent',
@@ -221,20 +255,24 @@ const styles = StyleSheet.create({
   cardFrameSelected: {
     borderColor: SwasColors.plum,
   },
-  wideFrame: { flex: 1 },
+  twoColumnFrame: { flexBasis: '47%', flexGrow: 1 },
+  threeColumnFrame: { flexBasis: '31%', flexGrow: 1 },
   cardPressed: { opacity: 0.85 },
   card: {
-    aspectRatio: 2.9,
+    aspectRatio: 1.65,
     overflow: 'hidden',
-    justifyContent: 'center',
+    justifyContent: 'flex-end',
     alignItems: 'flex-start',
     borderRadius: 15,
-    paddingHorizontal: 22,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
   },
-  wideCard: { aspectRatio: 1.55 },
+  singleColumnCard: { aspectRatio: 2.9 },
+  desktopCard: { aspectRatio: 1.7, paddingHorizontal: 18, paddingVertical: 13 },
   moodName: {
     fontFamily: SwasFonts.display,
-    fontSize: 37,
+    fontSize: 32,
+    lineHeight: 35,
     color: SwasColors.cream,
     textShadowColor: 'rgba(12, 15, 16, 0.95)',
     textShadowOffset: { width: 0, height: 1 },

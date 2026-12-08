@@ -2,6 +2,7 @@ export const MOODS = [
   {
     id: 'unwind',
     name: 'Unwind',
+    cueStyle: 'bloom',
     artwork: require('@/assets/moods/unwind-floral.jpg'),
     foreground: require('@/assets/moods/unwind-foreground.png'),
     cardPosition: '58%',
@@ -14,6 +15,7 @@ export const MOODS = [
   {
     id: 'reset',
     name: 'Reset',
+    cueStyle: 'lantern',
     artwork: require('@/assets/moods/reset.jpg'),
     foreground: require('@/assets/moods/reset-foreground.png'),
     cardPosition: '58%',
@@ -26,6 +28,7 @@ export const MOODS = [
   {
     id: 'focus',
     name: 'Focus',
+    cueStyle: 'canopy',
     artwork: require('@/assets/moods/focus.jpg'),
     foreground: require('@/assets/moods/focus-foreground.png'),
     cardPosition: '50%',
@@ -35,10 +38,53 @@ export const MOODS = [
     petalStroke: '#ddefd3',
     petalFill: 'rgba(152, 202, 156, 0.54)',
   },
+  {
+    id: 'drift',
+    name: 'Drift',
+    cueStyle: 'tide',
+    artwork: require('@/assets/moods/drift.jpg'),
+    foreground: null,
+    cardPosition: '68%',
+    backgroundColor: '#183248',
+    scrim: 'rgba(8, 30, 54, 0.40)',
+    accent: '#c7ebf3',
+    petalStroke: '#def5f8',
+    petalFill: 'rgba(126, 202, 222, 0.57)',
+  },
+  {
+    id: 'rise',
+    name: 'Rise',
+    cueStyle: 'orbit',
+    artwork: require('@/assets/moods/rise.jpg'),
+    foreground: null,
+    cardPosition: '58%',
+    backgroundColor: '#533032',
+    scrim: 'rgba(50, 18, 33, 0.49)',
+    accent: '#ffe4bd',
+    petalStroke: '#fff0d9',
+    petalFill: 'rgba(252, 170, 128, 0.58)',
+  },
+  {
+    id: 'ground',
+    name: 'Ground',
+    cueStyle: 'ripple',
+    artwork: require('@/assets/moods/ground.jpg'),
+    foreground: null,
+    cardPosition: '68%',
+    backgroundColor: '#393b33',
+    scrim: 'rgba(27, 29, 24, 0.52)',
+    accent: '#e7deb5',
+    petalStroke: '#f5ebcb',
+    petalFill: 'rgba(211, 197, 135, 0.55)',
+  },
 ] as const;
 
 export type Mood = (typeof MOODS)[number];
 export type MoodId = Mood['id'];
+
+export function isMoodId(value: unknown): value is MoodId {
+  return MOODS.some(({ id }) => id === value);
+}
 
 export function getMood(value: string | string[] | undefined): Mood {
   const id = Array.isArray(value) ? value[0] : value;

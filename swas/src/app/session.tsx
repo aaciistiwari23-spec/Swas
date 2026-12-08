@@ -16,6 +16,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import BreathingCue from '@/components/breathing-cue';
 import MoodAtmosphere from '@/components/mood-atmosphere';
 import {
   type BreathingPlan,
@@ -24,16 +25,16 @@ import {
   getBreathPhase,
   parseBreathingSettings,
 } from '@/constants/breathing-session';
+import { getCueStyle, type CueStyleId } from '@/constants/cue-styles';
 import { getMood, type Mood } from '@/constants/moods';
 import { getPractice } from '@/constants/practices';
 import { SwasColors, SwasFonts } from '@/constants/swas-theme';
+import { usePhaseHaptics } from '@/hooks/use-phase-haptics';
 import { type SoundChoice, useSessionAudio } from '@/hooks/use-session-audio';
 import { formatSessionCountdown, useSessionClock, useSessionReducedMotion } from '@/hooks/use-session-clock';
 import { useSwas } from '@/state/swas-store';
 
 const SECOND = 1_000;
-const RESTING_SCALE = 0.82;
-const PETAL_ANGLES = [0, 60, 120, 180, 240, 300];
 const SOUNDS: { value: SoundChoice; label: string }[] = [
   { value: 'breath', label: 'Breath' },
   { value: 'nature', label: 'Nature' },
@@ -43,9 +44,11 @@ const SOUNDS: { value: SoundChoice; label: string }[] = [
 const FRAME_SPACING_MS = 500;
 const easeBreath = Easing.inOut(Easing.sin);
 
-type SessionParams = Partial<Record<keyof BreathingSettings | 'mood' | 'practiceId', string | string[]>>;
+type SessionParams = Partial<Record<
+  keyof BreathingSettings | 'mood' | 'practiceId' | 'cue' | 'routineName', string | string[]
+>>;
 
-function createFlowerFrames(plan: BreathingPlan) {
+function createCueFrames(plan: BreathingPlan) {
   const times = [0];
   const fills = [plan.phases[0].fromFill];
   let phaseStartMs = 0;
@@ -70,13 +73,19 @@ export default function SessionRoute() {
   const breathingPractice = practice?.kind === 'breathing' ? practice : undefined;
   const settings = breathingPractice?.settings ?? parseBreathingSettings(params);
   const mood = getMood(breathingPractice?.mood ?? params.mood);
-  const title = breathingPractice?.title ?? mood.name;
+  const cue = getCueStyle(params.cue, mood.cueStyle);
+  const rawRoutineName = Array.isArray(params.routineName) ? params.routineName[0] : params.routineName;
+  const routineName = rawRoutineName?.trim().slice(0, 64);
+  const practiceTitle = breathingPractice?.title || routineName;
+  const title = practiceTitle || mood.name;
 
   return (
     <>
       <Stack.Screen options={{ title: `${title} · Swas` }} />
       <SessionScreen
-        key={`${mood.id}:${breathingPractice?.id ?? ''}:${JSON.stringify(settings)}`}
+        key={`${mood.id}:${cue}:${breathingPractice?.id ?? ''}:${title}:${JSON.stringify(settings)}`}
+        cue={cue}
+        historyTitle={practiceTitle || `${mood.name} breathing`}
         mood={mood}
         practiceId={breathingPractice?.id}
         settings={settings}
@@ -87,17 +96,19 @@ export default function SessionRoute() {
 }
 
 type SessionScreenProps = {
+  cue: CueStyleId;
+  historyTitle: string;
   mood: Mood;
   practiceId?: string;
   settings: BreathingSettings;
   title: string;
 };
 
-function SessionScreen({ mood, practiceId, settings, title }: SessionScreenProps) {
+function SessionScreen({ cue, historyTitle, mood, practiceId, settings, title }: SessionScreenProps) {
   const router = useRouter();
   const focused = useIsFocused();
   const { width, height } = useWindowDimensions();
-  const { recordSession } = useSwas();
+  const { recordSession, soundLevel, setSoundLevel, hapticsEnabled, setHapticsEnabled } = useSwas();
   const [plan] = useState(() => createBreathingPlan(settings));
   const reduceMotion = useSessionReducedMotion();
   const [timeline] = useState(() => new Animated.Value(0));
@@ -107,12 +118,12 @@ function SessionScreen({ mood, practiceId, settings, title }: SessionScreenProps
       id,
       completedAt,
       durationSeconds: plan.durationMs / SECOND,
-      title: practiceId ? title : `${mood.name} breathing`,
+      title: historyTitle,
       mood: mood.id,
       kind: 'breathing',
       practiceId,
     });
-  }, [mood.id, mood.name, plan.durationMs, practiceId, recordSession, title]);
+  }, [historyTitle, mood.id, plan.durationMs, practiceId, recordSession]);
 
   const getNextCueDelay = useCallback((elapsed: number) => {
     const { phase: currentPhase, elapsedInPhaseMs } = getBreathPhase(plan, elapsed);
@@ -126,34 +137,25 @@ function SessionScreen({ mood, practiceId, settings, title }: SessionScreenProps
     paused,
     getElapsedMs,
     plan,
+    soundLevel,
   });
   const { phase } = getBreathPhase(plan, elapsedMs);
+  usePhaseHaptics(phase.id, hapticsEnabled, focused && !paused && !complete);
   const sessionPrompt = complete ? 'Session complete' : phase.label;
   const countdown = formatSessionCountdown(plan.durationMs, elapsedMs);
-  const flowerSize = Math.max(124, Math.min(width - 48, height * 0.43, 362));
-  const petalHeight = flowerSize * 0.53;
-  const stillFlower = complete || reduceMotion;
-  const stillFill = complete ? 0 : phase.reducedMotionFill;
+  const cueSize = Math.max(124, Math.min(width - 48, height * 0.43, 362));
 
   const accentBorder = { borderColor: mood.accent };
-  const petalBorder = { borderColor: mood.petalStroke };
 
-  const flowerFill = useMemo(() => {
-    const { times, fills } = createFlowerFrames(plan);
+  const animatedLevel = useMemo(() => {
+    const { times, fills } = createCueFrames(plan);
     return timeline.interpolate({
       inputRange: times,
       outputRange: fills,
       extrapolate: 'clamp',
     });
   }, [plan, timeline]);
-  const flowerScale = useMemo(
-    () => flowerFill.interpolate({ inputRange: [0, 1], outputRange: [RESTING_SCALE, 1] }),
-    [flowerFill],
-  );
-  const petalTranslation = useMemo(
-    () => flowerFill.interpolate({ inputRange: [0, 1], outputRange: [petalHeight, 0] }),
-    [flowerFill, petalHeight],
-  );
+  const level = complete ? 0 : reduceMotion ? phase.reducedMotionFill : animatedLevel;
 
   useEffect(() => {
     if (!focused || reduceMotion) {
@@ -161,7 +163,7 @@ function SessionScreen({ mood, practiceId, settings, title }: SessionScreenProps
     }
 
     let animation: Animated.CompositeAnimation | undefined;
-    const syncFlower = () => {
+    const syncCue = () => {
       animation?.stop();
 
       const elapsed = getElapsedMs();
@@ -177,15 +179,15 @@ function SessionScreen({ mood, practiceId, settings, title }: SessionScreenProps
           isInteraction: false,
         });
         animation.start(({ finished }) => {
-          if (finished) syncFlower();
+          if (finished) syncCue();
         });
       }
     };
 
-    syncFlower();
+    syncCue();
     const subscription = AppState.addEventListener('change', (state) => {
       if (state === 'active') {
-        syncFlower();
+        syncCue();
       } else {
         animation?.stop();
       }
@@ -239,43 +241,14 @@ function SessionScreen({ mood, practiceId, settings, title }: SessionScreenProps
             <Text accessibilityRole="header" style={styles.mood}>{title}</Text>
 
             <View style={styles.center}>
-              <Animated.View
-                accessible={false}
-                testID="breath-flower"
-                style={[
-                  styles.flower,
-                  { width: flowerSize, height: flowerSize },
-                  { transform: [{ scale: stillFlower ? RESTING_SCALE : flowerScale }] },
-                ]}
-              >
-                <View style={[styles.outerRing, petalBorder]} />
-                {PETAL_ANGLES.map((angle) => (
-                  <View
-                    key={angle}
-                    style={[StyleSheet.absoluteFill, { transform: [{ rotate: `${angle}deg` }] }]}
-                  >
-                    <View style={[styles.petal, petalBorder, { height: petalHeight }]}>
-                      <Animated.View
-                        testID={`breath-fill-${angle}`}
-                        style={[
-                          StyleSheet.absoluteFill,
-                          {
-                            backgroundColor: mood.petalFill,
-                            transform: [{
-                              translateY: stillFlower
-                                ? petalHeight * (1 - stillFill)
-                                : petalTranslation,
-                            }],
-                          },
-                        ]}
-                      />
-                    </View>
-                  </View>
-                ))}
-                <View
-                  style={[styles.flowerCenter, petalBorder, { backgroundColor: mood.backgroundColor }]}
-                />
-              </Animated.View>
+              <BreathingCue
+                cue={cue}
+                size={cueSize}
+                level={level}
+                stroke={mood.petalStroke}
+                fill={mood.petalFill}
+                background={mood.backgroundColor}
+              />
 
               <Text accessibilityLiveRegion="polite" style={styles.prompt}>
                 {sessionPrompt}
@@ -336,6 +309,13 @@ function SessionScreen({ mood, practiceId, settings, title }: SessionScreenProps
                       </Pressable>
                     ))}
                   </View>
+                  <SessionSoundSettings
+                    accent={mood.accent}
+                    level={soundLevel}
+                    onChangeLevel={setSoundLevel}
+                    hapticsEnabled={hapticsEnabled}
+                    onChangeHaptics={setHapticsEnabled}
+                  />
                 </View>
               ) : null}
 
@@ -375,6 +355,77 @@ function SessionScreen({ mood, practiceId, settings, title }: SessionScreenProps
   );
 }
 
+type SessionSoundSettingsProps = {
+  accent: string;
+  level: number;
+  onChangeLevel: (level: number) => void;
+  hapticsEnabled: boolean;
+  onChangeHaptics: (enabled: boolean) => void;
+};
+
+function SessionSoundSettings({
+  accent, level, onChangeLevel, hapticsEnabled, onChangeHaptics,
+}: SessionSoundSettingsProps) {
+  const [expanded, setExpanded] = useState(false);
+  const percent = Math.round(level * 100);
+  const canUseHaptics = Platform.OS === 'ios' || Platform.OS === 'android';
+
+  return (
+    <View style={styles.soundSettings}>
+      <Pressable
+        accessibilityRole="button"
+        aria-expanded={expanded}
+        onPress={() => setExpanded(!expanded)}
+        style={({ pressed }) => [styles.settingsRow, pressed && styles.pressed]}
+      >
+        <Text style={styles.settingLabel}>Sound &amp; haptics</Text>
+        <Text aria-hidden style={[styles.settingLabel, { color: accent }]}>{expanded ? '−' : '+'}</Text>
+      </Pressable>
+      {expanded && (
+        <>
+          <View style={styles.settingsRow}>
+            <Text style={styles.settingLabel}>Volume</Text>
+            <View style={styles.volumeControl}>
+              <Pressable
+                accessibilityLabel="Decrease volume"
+                accessibilityRole="button"
+                disabled={percent === 0}
+                onPress={() => onChangeLevel(Math.max(0, percent - 10) / 100)}
+                style={({ pressed }) => [styles.volumeButton, percent === 0 && styles.disabled, pressed && styles.pressed]}
+              >
+                <Text aria-hidden style={[styles.settingLabel, { color: accent }]}>−</Text>
+              </Pressable>
+              <Text accessibilityLiveRegion="polite" style={styles.volumeValue}>{percent}%</Text>
+              <Pressable
+                accessibilityLabel="Increase volume"
+                accessibilityRole="button"
+                disabled={percent === 100}
+                onPress={() => onChangeLevel(Math.min(100, percent + 10) / 100)}
+                style={({ pressed }) => [styles.volumeButton, percent === 100 && styles.disabled, pressed && styles.pressed]}
+              >
+                <Text aria-hidden style={[styles.settingLabel, { color: accent }]}>+</Text>
+              </Pressable>
+            </View>
+          </View>
+          <Pressable
+            accessibilityLabel="Haptics"
+            accessibilityRole="switch"
+            aria-checked={canUseHaptics && hapticsEnabled}
+            disabled={!canUseHaptics}
+            onPress={() => onChangeHaptics(!hapticsEnabled)}
+            style={({ pressed }) => [styles.settingsRow, pressed && styles.pressed]}
+          >
+            <Text style={styles.settingLabel}>Haptics</Text>
+            <Text style={[styles.settingLabel, { color: accent }]}>
+              {canUseHaptics ? (hapticsEnabled ? 'On' : 'Off') : 'Mobile only'}
+            </Text>
+          </Pressable>
+        </>
+      )}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   screen: {
     flex: 1,
@@ -406,34 +457,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingVertical: 14,
     gap: 5,
-  },
-  flower: {
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  outerRing: {
-    position: 'absolute',
-    width: '98%',
-    height: '98%',
-    borderRadius: '50%',
-    borderWidth: 1,
-    opacity: 0.42,
-  },
-  petal: {
-    position: 'absolute',
-    top: '3%',
-    left: '32%',
-    width: '36%',
-    overflow: 'hidden',
-    borderWidth: 1.3,
-    borderRadius: '50%',
-    backgroundColor: 'rgba(30, 21, 40, 0.17)',
-  },
-  flowerCenter: {
-    width: '8%',
-    height: '8%',
-    borderRadius: '50%',
-    borderWidth: 1,
   },
   prompt: {
     color: SwasColors.cream,
@@ -519,6 +542,46 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     borderRadius: 18,
   },
+  soundSettings: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: 'rgba(255, 243, 249, 0.24)',
+    marginTop: 5,
+  },
+  settingsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 6,
+    minHeight: 44,
+    paddingHorizontal: 8,
+    borderRadius: 12,
+  },
+  settingLabel: {
+    color: SwasColors.cream,
+    fontFamily: SwasFonts.strong,
+    fontSize: 14,
+  },
+  volumeControl: {
+    alignItems: 'center',
+    flexDirection: 'row',
+  },
+  volumeButton: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    minWidth: 44,
+    minHeight: 44,
+    borderRadius: 12,
+  },
+  volumeValue: {
+    color: SwasColors.cream,
+    fontFamily: SwasFonts.body,
+    fontSize: 14,
+    fontVariant: ['tabular-nums'],
+    minWidth: 42,
+    textAlign: 'center',
+  },
+  disabled: { opacity: 0.48 },
   soundscapes: {
     flexDirection: 'row',
     flexWrap: 'wrap',

@@ -5,10 +5,11 @@ import { useCallback, useEffect } from 'react';
 import { AccessibilityInfo, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import MoodAtmosphere from '@/components/mood-atmosphere';
 import { getMood } from '@/constants/moods';
 import { getPractice, type Practice } from '@/constants/practices';
 import { SwasColors, SwasFonts } from '@/constants/swas-theme';
-import { formatSessionCountdown, useSessionClock } from '@/hooks/use-session-clock';
+import { formatSessionCountdown, useSessionClock, useSessionReducedMotion } from '@/hooks/use-session-clock';
 import { useSwas } from '@/state/swas-store';
 
 const meditationArt = require('@/assets/moods/meditation.jpg');
@@ -43,6 +44,7 @@ function UnavailablePractice() {
 function MindfulnessPractice({ practice }: { practice: Extract<Practice, { kind: 'mindfulness' }> }) {
   const router = useRouter();
   const focused = useIsFocused();
+  const reduceMotion = useSessionReducedMotion();
   const { recordSession } = useSwas();
   const mood = getMood(practice.mood);
   const durationMs = practice.durationMinutes * 60_000;
@@ -87,13 +89,14 @@ function MindfulnessPractice({ practice }: { practice: Extract<Practice, { kind:
   return (
     <View style={[styles.screen, { backgroundColor: mood.backgroundColor }]}>
       <StatusBar style="light" />
-      <Image
-        accessible={false}
-        contentFit="cover"
-        source={meditationArt}
-        style={StyleSheet.absoluteFill}
-      />
-      <View style={[StyleSheet.absoluteFill, styles.scrim]} />
+      {practice.id === 'arrive-here' ? (
+        <View aria-hidden style={StyleSheet.absoluteFill}>
+          <Image accessible={false} contentFit="cover" source={meditationArt} style={StyleSheet.absoluteFill} />
+          <View style={[StyleSheet.absoluteFill, styles.scrim]} />
+        </View>
+      ) : (
+        <MoodAtmosphere mood={mood} motionEnabled={focused && !clock.paused && !clock.complete && !reduceMotion} />
+      )}
       <SafeAreaView style={styles.screen}>
         <ScrollView
           bounces={false}

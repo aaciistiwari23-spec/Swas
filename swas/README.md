@@ -1,56 +1,33 @@
-# Welcome to your Expo app 👋
+# Swas
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+Swas is a breathing and mindfulness app for iOS, Android, and the web. Choose one of six illustrated moods, follow its breathing animation or pick your own, and save the timing as a routine. The library includes breathing sessions and step-by-step mindfulness practices.
 
-## Get started
+## Run Swas locally
 
-1. Install dependencies
+Open the `swas` folder in VS Code and run these commands in its terminal.
 
-   ```bash
-   npm install
-   ```
-
-2. Start the app
-
-   ```bash
-   npx expo start
-   ```
-
-In the output, you'll find options to open the app in a
-
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
-
-```bash
-npm run reset-project
+```sh
+npm ci
+npx expo start
 ```
 
-This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
+- Press `w` to open the web app.
+- Scan the QR code to open Swas on a phone using a compatible Expo Go build. Keep the terminal running while testing.
+- Press `i` for a configured iOS simulator on macOS or `a` for a configured Android emulator.
 
-### Other setup steps
+Swas keeps routines, favorites, preferences, and completed sessions in local app or browser storage. Each device or browser profile has its own history. Browser sound starts when you select a sound inside the session.
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+## Verify a build
 
-## Learn more
+```sh
+npx expo lint
+npx tsc --noEmit
+npx expo export --platform all
+```
 
-To learn more about developing your project with Expo, look at the following resources:
+For a production web release, serve the Expo Router output over HTTPS. Supported browsers can install Swas from the website. The web version requires connectivity to load. iOS and Android store distribution requires separate signed builds.
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+- [Expo web deployment](https://docs.expo.dev/guides/publishing-websites/)
+- [Expo store distribution](https://docs.expo.dev/distribution/introduction/)
 
-## Join the community
-
-Join our community of developers creating universal apps.
-
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+The original Drift, Rise, and Ground scene illustrations live in `assets/moods`.

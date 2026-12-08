@@ -6,7 +6,8 @@ import {
   parseBreathingSettings,
   type BreathingSettings,
 } from '@/constants/breathing-session';
-import { getMood, type MoodId } from '@/constants/moods';
+import { isCueStyle, type CueStyleId } from '@/constants/cue-styles';
+import { getMood, isMoodId, type MoodId } from '@/constants/moods';
 
 export type CompletedSession = {
   id: string;
@@ -18,11 +19,23 @@ export type CompletedSession = {
   practiceId?: string;
 };
 
+export type SavedRoutine = {
+  id: string;
+  name: string;
+  moodId: MoodId;
+  sessionSettings: BreathingSettings;
+  cueStyle: CueStyleId | null;
+};
+
 type SwasData = {
   favorites: string[];
   sessions: CompletedSession[];
   sessionSettings: BreathingSettings;
   moodId: MoodId;
+  cueStyle: CueStyleId | null;
+  soundLevel: number;
+  hapticsEnabled: boolean;
+  routines: SavedRoutine[];
 };
 
 type SwasStore = SwasData & {
@@ -33,6 +46,11 @@ type SwasStore = SwasData & {
   clearSessionHistory: () => void;
   setSessionSettings: (settings: BreathingSettings) => void;
   setMoodId: (moodId: MoodId) => void;
+  setCueStyle: (cueStyle: CueStyleId | null) => void;
+  setSoundLevel: (soundLevel: number) => void;
+  setHapticsEnabled: (hapticsEnabled: boolean) => void;
+  saveRoutine: (routine: Omit<SavedRoutine, 'id'>) => void;
+  removeRoutine: (id: string) => void;
 };
 
 type Update = (data: SwasData) => SwasData;
@@ -43,6 +61,10 @@ const initialData: SwasData = {
   sessions: [],
   sessionSettings: DEFAULT_BREATHING_SETTINGS,
   moodId: 'unwind',
+  cueStyle: null,
+  soundLevel: 0.85,
+  hapticsEnabled: false,
+  routines: [],
 };
 
 const SwasContext = createContext<SwasStore | null>(null);
@@ -57,10 +79,41 @@ function isCompletedSession(value: unknown): value is CompletedSession {
     typeof session.durationSeconds === 'number' &&
     Number.isFinite(session.durationSeconds) && session.durationSeconds > 0 &&
     typeof session.title === 'string' && session.title !== '' &&
-    ['unwind', 'reset', 'focus'].some((mood) => mood === session.mood) &&
+    isMoodId(session.mood) &&
     (session.kind === 'breathing' || session.kind === 'mindfulness') &&
     (session.practiceId === undefined || typeof session.practiceId === 'string')
   );
+}
+
+function normalizeSoundLevel(value: unknown) {
+  return typeof value === 'number' && Number.isFinite(value)
+    ? Math.round(Math.min(1, Math.max(0, value)) * 100) / 100
+    : initialData.soundLevel;
+}
+
+function normalizeRoutineName(name: string) {
+  return name.trim().slice(0, 40).trimEnd();
+}
+
+function readRoutines(value: unknown): SavedRoutine[] {
+  if (!Array.isArray(value)) return [];
+  const routines = new Map<string, SavedRoutine>();
+  for (const item of value as unknown[]) {
+    if (!item || typeof item !== 'object') continue;
+    const routine = item as Partial<SavedRoutine>;
+    if (!routine.id || typeof routine.id !== 'string' || routines.has(routine.id) ||
+        typeof routine.name !== 'string' || !isMoodId(routine.moodId)) continue;
+    const name = normalizeRoutineName(routine.name);
+    if (!name) continue;
+    routines.set(routine.id, {
+      id: routine.id,
+      name,
+      moodId: routine.moodId,
+      sessionSettings: parseBreathingSettings(routine.sessionSettings ?? {}),
+      cueStyle: isCueStyle(routine.cueStyle) ? routine.cueStyle : null,
+    });
+  }
+  return [...routines.values()];
 }
 
 function readData(stored: string | null): SwasData {
@@ -80,6 +133,10 @@ function readData(stored: string | null): SwasData {
     ),
     sessionSettings: parseBreathingSettings(data.sessionSettings ?? {}),
     moodId: getMood(data.moodId).id,
+    cueStyle: isCueStyle(data.cueStyle) ? data.cueStyle : null,
+    soundLevel: normalizeSoundLevel(data.soundLevel),
+    hapticsEnabled: data.hapticsEnabled === true,
+    routines: readRoutines(data.routines),
   };
 }
 
@@ -154,6 +211,30 @@ export function SwasStoreProvider({ children }: { children: ReactNode }) {
     update((current) => current.moodId === moodId ? current : { ...current, moodId });
   }, [update]);
 
+  const setCueStyle = useCallback((cueStyle: CueStyleId | null) => {
+    update((current) => current.cueStyle === cueStyle ? current : { ...current, cueStyle });
+  }, [update]);
+
+  const setSoundLevel = useCallback((value: number) => {
+    const soundLevel = normalizeSoundLevel(value);
+    update((current) => current.soundLevel === soundLevel ? current : { ...current, soundLevel });
+  }, [update]);
+
+  const setHapticsEnabled = useCallback((hapticsEnabled: boolean) => {
+    update((current) => current.hapticsEnabled === hapticsEnabled ? current : { ...current, hapticsEnabled });
+  }, [update]);
+
+  const saveRoutine = useCallback((settings: Omit<SavedRoutine, 'id'>) => {
+    const name = normalizeRoutineName(settings.name);
+    if (name.length === 0) return;
+    const routine = { ...settings, name, id: `${Date.now()}-${Math.random().toString(36).slice(2)}` };
+    update((current) => ({ ...current, routines: [routine, ...current.routines] }));
+  }, [update]);
+
+  const removeRoutine = useCallback((id: string) => {
+    update((current) => ({ ...current, routines: current.routines.filter((routine) => routine.id !== id) }));
+  }, [update]);
+
   return (
     <SwasContext.Provider value={{
       ...data,
@@ -164,6 +245,11 @@ export function SwasStoreProvider({ children }: { children: ReactNode }) {
       clearSessionHistory,
       setSessionSettings,
       setMoodId,
+      setCueStyle,
+      setSoundLevel,
+      setHapticsEnabled,
+      saveRoutine,
+      removeRoutine,
     }}>
       {children}
     </SwasContext.Provider>
