@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { SoundOptions } from '@/components/session-sound-options';
@@ -10,25 +11,17 @@ import {
   type EndingChimeId,
 } from '@/constants/sound-library';
 
-export type MeditationGuidance = 'voice' | 'read' | 'quiet';
-type SoundTiming = 'throughout' | 'opening';
+type BackgroundTiming = 'throughout' | 'opening';
 export type MeditationPreview = 'background' | 'chime';
 
 export type MeditationSettings = {
-  guidance: MeditationGuidance;
   durationMinutes: number;
   background: BackgroundTrackId;
-  soundTiming: SoundTiming;
+  backgroundTiming: BackgroundTiming;
   openingSeconds: number;
   endingChime: EndingChimeId;
   backgroundVolume: number;
 };
-
-const GUIDANCE = [
-  { id: 'voice', label: 'Voice guidance' },
-  { id: 'read', label: 'Read guidance' },
-  { id: 'quiet', label: 'Quiet meditation' },
-] as const;
 
 const TIMING = [
   { id: 'throughout', label: 'Throughout' },
@@ -42,20 +35,18 @@ export function openingTimeLimit(durationSeconds: number) {
   return durationSeconds - MIN_OPENING_SECONDS;
 }
 
-export function hasOpeningContent(settings: MeditationSettings) {
-  return settings.background !== 'none' || settings.guidance !== 'quiet';
-}
-
 export function formatMeditationTime(seconds: number) {
   const minutes = Math.floor(seconds / 60);
   return `${minutes}:${String(seconds % 60).padStart(2, '0')}`;
 }
 
+type PreparationStep = { label: string; cue: string };
+
 type MeditationSetupProps = {
   accent: string;
-  hasReading: boolean;
   durationSeconds: number;
   narrator?: string;
+  preparation: readonly PreparationStep[];
   quietOnly: boolean;
   settings: MeditationSettings;
   onChange: (patch: Partial<MeditationSettings>) => void;
@@ -64,9 +55,8 @@ type MeditationSetupProps = {
 };
 
 export function MeditationSetup({
-  accent, durationSeconds, hasReading, narrator, quietOnly, settings, onChange, preview, onPreview,
+  accent, durationSeconds, narrator, preparation, quietOnly, settings, onChange, preview, onPreview,
 }: MeditationSetupProps) {
-  const guidanceOptions = GUIDANCE.filter(({ id }) => id === 'quiet' || (id === 'read' ? hasReading : !!narrator));
   const openingLimit = openingTimeLimit(durationSeconds);
   const openingSeconds = Math.min(settings.openingSeconds, openingLimit);
   const quietSeconds = durationSeconds - openingSeconds;
@@ -87,26 +77,14 @@ export function MeditationSetup({
           />
         ) : (
           <>
-            <ChoiceGroup
-              label="Guidance"
-              options={guidanceOptions}
-              selected={settings.guidance}
-              onSelect={(guidance) => onChange({ guidance })}
-              accent={accent}
-            />
-            <Text style={styles.detail} accessibilityLiveRegion="polite">
-              {settings.guidance === 'voice'
-                ? `Narrated by ${narrator}`
-                : settings.guidance === 'read'
-                  ? 'Follow the prompts on screen.'
-                  : 'Practice without voice or written guidance.'}
-            </Text>
-            <Text style={styles.detail} accessibilityLiveRegion="polite">
-              Duration {formatMeditationTime(durationSeconds)}
-            </Text>
+            <Text style={styles.label}>{narrator ? 'Voice-guided meditation' : 'Self-guided meditation'}</Text>
+            {narrator && <Text style={styles.detail}>Narrated by {narrator}</Text>}
+            <Text style={styles.detail}>Duration {formatMeditationTime(durationSeconds)}</Text>
           </>
         )}
       </View>
+
+      {preparation.length > 0 && <PreparationPanel steps={preparation} accent={accent} />}
 
       <View style={styles.panel}>
         <SoundOptions
@@ -125,16 +103,16 @@ export function MeditationSetup({
             onPress={() => onPreview('background')}
           />
         )}
-        {hasOpeningContent(settings) && (
+        {settings.background !== 'none' && (
           <>
             <ChoiceGroup
-              label="Sound and guidance timing"
+              label="Background sound timing"
               options={TIMING}
-              selected={settings.soundTiming}
-              onSelect={(soundTiming) => onChange({ soundTiming })}
+              selected={settings.backgroundTiming}
+              onSelect={(backgroundTiming) => onChange({ backgroundTiming })}
               accent={accent}
             />
-            {settings.soundTiming === 'opening' && (
+            {settings.backgroundTiming === 'opening' && (
               <>
                 <Stepper
                   label="Opening length"
@@ -147,7 +125,7 @@ export function MeditationSetup({
                   onIncrease={() => onChange({ openingSeconds: Math.min(openingLimit, openingSeconds + 15) })}
                 />
                 <Text style={styles.detail} accessibilityLiveRegion="polite">
-                  Quiet period {formatMeditationTime(quietSeconds)}
+                  {narrator ? 'Without background sound' : 'Quiet period'} {formatMeditationTime(quietSeconds)}
                 </Text>
               </>
             )}
@@ -174,6 +152,34 @@ export function MeditationSetup({
           </>
         )}
       </View>
+    </View>
+  );
+}
+
+function PreparationPanel({ steps, accent }: { steps: readonly PreparationStep[]; accent: string }) {
+  const [expanded, setExpanded] = useState(false);
+
+  return (
+    <View style={styles.panel}>
+      <Pressable
+        accessibilityRole="button"
+        aria-expanded={expanded}
+        onPress={() => setExpanded((visible) => !visible)}
+        style={({ pressed }) => [styles.preparationToggle, pressed && styles.pressed]}
+      >
+        <Text style={styles.label}>Before you start</Text>
+        <Text aria-hidden style={[styles.stepSymbol, { color: accent }]}>{expanded ? '−' : '+'}</Text>
+      </Pressable>
+      {expanded && (
+        <View style={styles.preparationSteps}>
+          {steps.map(({ label, cue }, index) => (
+            <View key={`${index}-${label}`} style={styles.field}>
+              <Text style={styles.label}>{label}</Text>
+              <Text style={styles.detail}>{cue}</Text>
+            </View>
+          ))}
+        </View>
+      )}
     </View>
   );
 }
@@ -282,6 +288,8 @@ const styles = StyleSheet.create({
     padding: 14,
   },
   field: { gap: 8 },
+  preparationToggle: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+  preparationSteps: { gap: 15, paddingBottom: 4 },
   label: { color: SwasColors.cream, fontFamily: SwasFonts.strong, fontSize: 15 },
   detail: { color: SwasColors.cream, fontFamily: SwasFonts.body, fontSize: 14, lineHeight: 20 },
   choices: { flexDirection: 'row', flexWrap: 'wrap', gap: 7 },

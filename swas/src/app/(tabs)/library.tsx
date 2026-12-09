@@ -4,18 +4,20 @@ import { useState } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
-import { FeaturedPracticeCard, PracticeLibraryCard } from '@/components/practice-library-cards';
+import { FeaturedPracticeCard, getPracticeFormat, PracticeLibraryCard } from '@/components/practice-library-cards';
+import { useWebRadioGroup } from '@/components/today-radio-group';
 import { getMood } from '@/constants/moods';
-import { PRACTICES, type Practice, type PracticeGoal } from '@/constants/practices';
+import { getPractice, PRACTICES, type Practice, type PracticeGoal } from '@/constants/practices';
 import { SwasColors, SwasFonts } from '@/constants/swas-theme';
 import { useHydrated } from '@/hooks/use-hydrated';
 import { useSwas } from '@/state/swas-store';
 
-type Filter = PracticeGoal | 'all' | 'breathing' | 'mindfulness' | 'favorites';
+type Filter = PracticeGoal | 'all' | 'breathing' | 'mindfulness' | 'voice' | 'favorites';
 
 const filters: { id: Filter; label: string }[] = [
   { id: 'all', label: 'All' },
   { id: 'mindfulness', label: 'Meditation' },
+  { id: 'voice', label: 'Voice guided' },
   { id: 'breathing', label: 'Breathing' },
   { id: 'rest', label: 'Rest' },
   { id: 'reset', label: 'Reset' },
@@ -23,14 +25,25 @@ const filters: { id: Filter; label: string }[] = [
   { id: 'favorites', label: 'Favorites' },
 ];
 
+const filterIds = filters.map(({ id }) => id);
+const featuredPractice = getPractice('mindfulness-of-the-breath') ?? PRACTICES[0];
+const practiceOrder = { 'Voice guided': 0, 'Quiet timer': 1, 'Self-guided': 2, Breathing: 3 };
+
 function matchesQuery(practice: Practice, queryWords: string[]) {
   const mood = getMood(practice.mood).name;
   const category = practice.kind === 'mindfulness' ? 'meditation mindfulness' : 'breathing breathwork pranayama';
-  const guide = practice.kind === 'mindfulness' && practice.recording ? `recorded voice ${practice.recording.narrator}` : '';
-  const searchText = [practice.title, practice.description, category, guide, practice.goal, mood]
+  const guide = practice.kind === 'mindfulness' && practice.recording ? `spoken recorded ${practice.recording.narrator}` : '';
+  const searchText = [practice.title, practice.description, category, getPracticeFormat(practice), guide, practice.goal, mood]
     .join(' ')
     .toLowerCase();
   return queryWords.every((word) => searchText.includes(word));
+}
+
+function matchesFilter(practice: Practice, filter: Filter, favorites: string[]) {
+  if (filter === 'all') return true;
+  if (filter === 'favorites') return favorites.includes(practice.id);
+  if (filter === 'voice') return getPracticeFormat(practice) === 'Voice guided';
+  return practice.kind === filter || practice.goal === filter;
 }
 
 export default function PracticeLibraryScreen() {
@@ -40,18 +53,19 @@ export default function PracticeLibraryScreen() {
   const hydrated = useHydrated();
   const [filter, setFilter] = useState<Filter>('all');
   const [query, setQuery] = useState('');
+  const filterRadio = useWebRadioGroup(filterIds, filter, setFilter);
 
-  const queryWords = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
-  const featured = filter === 'all' && queryWords.length === 0 ? PRACTICES[0] : undefined;
+  const queryWords = query.toLowerCase().split(/[\s-]+/).filter(Boolean);
+  const featured = filter === 'all' && queryWords.length === 0 ? featuredPractice : undefined;
   const loadingFavorites = !ready && filter === 'favorites';
   const emptyFavorites = filter === 'favorites' && favorites.length === 0;
   const wide = hydrated && width >= 790 && fontScale < 1.5;
-  const visiblePractices = PRACTICES.filter((practice) => {
-    const matchesFilter = filter === 'all' || (filter === 'favorites'
-      ? favorites.includes(practice.id)
-      : practice.kind === filter || practice.goal === filter);
-    return practice !== featured && matchesFilter && matchesQuery(practice, queryWords);
-  });
+  const visiblePractices = PRACTICES.filter((practice) => (
+    practice !== featured && matchesFilter(practice, filter, favorites) && matchesQuery(practice, queryWords)
+  ));
+  if (filter === 'mindfulness') {
+    visiblePractices.sort((a, b) => practiceOrder[getPracticeFormat(a)] - practiceOrder[getPracticeFormat(b)]);
+  }
 
   const resetSearch = () => {
     setQuery('');
@@ -108,9 +122,10 @@ export default function PracticeLibraryScreen() {
             </View>
 
             <View role="radiogroup" accessibilityLabel="Filter practices" style={styles.filters}>
-              {filters.map(({ id, label }) => (
+              {filters.map(({ id, label }, index) => (
                 <Pressable
                   key={id}
+                  {...filterRadio(index)}
                   accessibilityRole="radio"
                   accessibilityLabel={label}
                   aria-checked={filter === id}
@@ -139,7 +154,7 @@ export default function PracticeLibraryScreen() {
                 <Text style={styles.supportText}>
                   {emptyFavorites
                     ? 'Tap the heart beside a practice to save it here.'
-                    : 'Try a different search or choose another goal.'}
+                    : 'Try a different search or choose another filter.'}
                 </Text>
                 <Pressable accessibilityRole="button" onPress={resetSearch} style={styles.resetButton}>
                   <Text style={styles.resetLabel}>

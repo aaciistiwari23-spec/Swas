@@ -17,7 +17,7 @@ npx expo start
 
 Swas keeps routines, favorites, preferences, and completed sessions in local app or browser storage. Each device or browser profile has its own history. Breathing sessions can play a synchronized breath cue and a separate background track. On the web, tap a sound or **Play selected sounds** to start the saved mix.
 
-In **Library → Meditation**, choose a written or recorded guide, or set up **Quiet meditation** with a custom timer. Play background music throughout or at the opening, then select an optional chime to finish. The timer plays its ending chime while Swas is open and active. See **Audio credits** in the Library for recordings, creators, licenses, and edits.
+In **Library → Meditation**, choose a voice-guided recording, a self-guided practice with optional preparation notes, or a quiet timer. Preparation notes appear before the timer starts. Opening-only music fades out while any recorded guide continues. An optional ending chime plays when the timer finishes while Swas is open and active. See **Audio credits** in the Library for recordings, creators, licenses, and edits, including the Cassini data behind **Space waves**.
 
 ## Verify a build
 

@@ -59,9 +59,29 @@ export const PRACTICES: readonly Practice[] = [
     recording: {
       source: require('@/assets/audio/mindful-breath-guide.mp3'),
       narrator: 'Venerable Lozang Yonten',
-      durationSeconds: 740,
+      durationSeconds: 742,
     },
-    steps: [],
+    steps: [
+      { label: 'Get comfortable', cue: 'Find a position you can settle into, and check that you can hear the audio clearly.' },
+      { label: 'Let the breath be natural', cue: 'Once you start, close your eyes if you like and follow the voice. Let your breath move at its own pace.' },
+    ],
+  },
+  {
+    id: 'holding-space',
+    title: 'Holding space for someone',
+    description: 'An audio-guided meditation on bringing someone to mind with care.',
+    mood: 'unwind',
+    durationMinutes: 6,
+    goal: 'rest',
+    kind: 'mindfulness',
+    recording: {
+      source: require('@/assets/audio/holding-space-guide.mp3'),
+      narrator: 'Andrea Catherine',
+      durationSeconds: 381,
+    },
+    steps: [
+      { label: 'Choose a person', cue: 'You can have someone in mind before you start, or let someone come to mind as you listen.' },
+    ],
   },
   {
     id: 'evening-exhale',

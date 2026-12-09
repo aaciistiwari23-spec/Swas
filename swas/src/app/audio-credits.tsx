@@ -14,6 +14,7 @@ type Credit = {
   author: string;
   source: `https://${string}`;
   license?: `https://${string}`;
+  licenseLabel?: string;
   edit: string;
 };
 
@@ -36,12 +37,14 @@ const credits: { section: string; items: Credit[] }[] = [
       { title: 'Rain', original: 'Rain (1)', author: 'Ezwa', source: `${commons}Rain_(1).ogg`, edit: 'Excerpt re-encoded, filtered, level-adjusted, and looped.' },
       { title: 'Woodland creek', original: 'Forest lawn creek', author: 'Dsw4', source: `${commons}Forest_lawn_creek.ogg`, edit: 'Excerpt re-encoded, filtered, level-adjusted, and looped.' },
       { title: 'Birdsong', original: 'Birdsong mild sunny day', author: 'Stephan', source: `${commons}Birdsong_mild_sunny_day.ogg`, edit: 'Excerpt re-encoded, filtered, level-adjusted, and looped.' },
+      { title: 'Space waves', original: 'Sounds of Enceladus', author: 'NASA/JPL', source: 'https://science.nasa.gov/photojournal/sounds-of-enceladus/', license: 'https://www.nasa.gov/nasa-brand-center/images-and-media/', licenseLabel: 'NASA media guidelines', edit: 'Audio derived from Cassini magnetometer data. Excerpt filtered, softened, and looped for Swas.' },
     ],
   },
   {
     section: 'Meditation and chimes',
     items: [
       { title: 'Mindfulness of the breath', original: '5 Minute Mindfulness Meditation – with short intro and conclusion', author: 'Venerable Lozang Yonten', source: 'https://archive.org/details/5MinuteMindfulnessMeditation-WithShortIntroAndConclusion', license: cc0, edit: 'Voice recording re-encoded and lightly filtered.' },
+      { title: 'Holding space for someone', original: '6 Minute Meditation: Hold a Space for Someone Else', author: 'Andrea Catherine', source: 'https://archive.org/details/6MinuteMeditationToHoldASpaceForSomeoneElse7241710.09AM', license: cc0, edit: 'Voice recording re-encoded and lightly filtered.' },
       { title: 'Meditation gong', original: 'Meditation Gong', author: 'Marble Toast', source: `${commons}Meditation_Gong.ogg`, license: cc0, edit: 'Re-encoded and level-adjusted.' },
       { title: 'Wind chime', original: 'Windglockenspiel.Koshi', author: 'Membeth', source: `${commons}Windglockenspiel.Koshi.ogg`, license: cc0, edit: 'Excerpt re-encoded, faded, and level-adjusted.' },
       { title: 'Glass bell', original: 'GLASS BELL TAPPING SOUND', author: 'Muldoonsamuel55', source: `${commons}GLASS_BELL_TAPPING_SOUND.wav`, license: cc0, edit: 'Re-encoded, faded, and level-adjusted.' },
@@ -64,7 +67,7 @@ export default function AudioCredits() {
           {credits.map(({ section, items }) => (
             <View key={section} style={styles.section}>
               <Text accessibilityRole="header" style={styles.sectionTitle}>{section}</Text>
-              {items.map(({ title, original, author, source, license, edit }) => (
+              {items.map(({ title, original, author, source, license, licenseLabel, edit }) => (
                 <View key={title} style={styles.credit}>
                   <Text style={styles.track}>{title}</Text>
                   <Text style={styles.detail}>{author} · {original}</Text>
@@ -73,7 +76,7 @@ export default function AudioCredits() {
                     <Link href={source} target="_blank" accessibilityLabel={`Source for ${title}`} style={styles.link}>Source</Link>
                     {license ? (
                       <Link href={license} target="_blank" accessibilityLabel={`Licence for ${title}`} style={styles.link}>
-                        {license === attribution ? 'CC BY 4.0' : 'CC0 1.0'}
+                        {licenseLabel ?? (license === attribution ? 'CC BY 4.0' : 'CC0 1.0')}
                       </Link>
                     ) : <Text style={styles.detail}>Public domain</Text>}
                   </View>

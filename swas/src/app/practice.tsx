@@ -7,7 +7,6 @@ import { AccessibilityInfo, Platform, Pressable, ScrollView, StyleSheet, Text, V
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import {
-  hasOpeningContent,
   MeditationSetup,
   openingTimeLimit,
   type MeditationPreview,
@@ -67,10 +66,9 @@ function MindfulnessPractice({ practice }: { practice: Mindfulness }) {
   const mood = getMood(practice.mood);
   const [started, setStarted] = useState(false);
   const [settings, setSettings] = useState<MeditationSettings>(() => ({
-    guidance: practice.quiet ? 'quiet' : practice.recording ? 'voice' : practice.steps.length ? 'read' : 'quiet',
     durationMinutes: practice.durationMinutes,
     background: 'none',
-    soundTiming: 'throughout',
+    backgroundTiming: 'throughout',
     openingSeconds: 60,
     endingChime: 'none',
     backgroundVolume: 0.45,
@@ -82,21 +80,16 @@ function MindfulnessPractice({ practice }: { practice: Mindfulness }) {
   const completedChimeRun = useRef<string | null>(null);
   const backgroundRun = useRef<string | null>(null);
   const exited = useRef(false);
-  const recordingDuration = settings.guidance === 'voice' ? practice.recording?.durationSeconds : undefined;
-  const durationSeconds = recordingDuration ?? settings.durationMinutes * 60;
+  const durationSeconds = practice.recording?.durationSeconds ?? settings.durationMinutes * 60;
   const durationMs = durationSeconds * 1_000;
-  const stepDuration = durationMs / Math.max(1, practice.steps.length);
-  const openingOnly = settings.soundTiming === 'opening' && hasOpeningContent(settings);
+  const openingOnly = settings.backgroundTiming === 'opening' && settings.background !== 'none';
   const openingMs = Math.min(settings.openingSeconds, openingTimeLimit(durationSeconds)) * 1_000;
   const background = getBackgroundTrack(settings.background);
   const endingChime = getEndingChime(settings.endingChime);
 
-  const getNextCueDelay = useCallback((elapsedMs: number) => {
-    const nextBoundary = (Math.floor(elapsedMs / stepDuration) + 1) * stepDuration;
-    const nextStep = nextBoundary - elapsedMs;
-    const nextQuiet = openingOnly && elapsedMs < openingMs ? openingMs - elapsedMs : Infinity;
-    return Math.min(nextStep, nextQuiet);
-  }, [openingMs, openingOnly, stepDuration]);
+  const getNextCueDelay = useCallback((elapsedMs: number) => (
+    openingOnly && elapsedMs < openingMs ? openingMs - elapsedMs : Infinity
+  ), [openingMs, openingOnly]);
 
   const onComplete = useCallback(({ id, completedAt }: { id: string; completedAt: string }) => {
     if (!started || exited.current) return;
@@ -114,7 +107,7 @@ function MindfulnessPractice({ practice }: { practice: Mindfulness }) {
 
   const clock = useSessionClock({ durationMs, focused: focused && started, getNextCueDelay, onComplete });
   const { complete, getElapsedMs, paused, runId } = clock;
-  const fadeBeforeQuiet = useCallback(() => {
+  const fadeBackground = useCallback(() => {
     const untilCutoff = (openingOnly ? openingMs : durationMs) - getElapsedMs();
     return smoothRamp(untilCutoff / SOUND_FADE_MS);
   }, [durationMs, getElapsedMs, openingMs, openingOnly]);
@@ -126,48 +119,42 @@ function MindfulnessPractice({ practice }: { practice: Mindfulness }) {
     paused: started && clock.paused,
     backgroundLevel: settings.backgroundVolume,
     cueLevel: preview === 'background' ? settings.backgroundVolume : 1,
-    getBackgroundGain: started && !complete ? fadeBeforeQuiet : undefined,
-    getCueGain: started && !complete && openingOnly ? fadeBeforeQuiet : undefined,
+    getBackgroundGain: started && !complete ? fadeBackground : undefined,
   });
   const activePreview = playingCue !== null ? preview : null;
-  const quietPeriod = openingOnly && clock.elapsedMs >= openingMs;
-  const stepIndex = Math.min(practice.steps.length - 1, Math.floor(clock.elapsedMs / stepDuration));
-  const step = practice.steps[stepIndex];
-  const reading = !quietPeriod && settings.guidance === 'read' && step;
-  const narration = settings.guidance === 'voice' ? practice.recording?.source : undefined;
+  const backgroundEnded = openingOnly && clock.elapsedMs >= openingMs;
+  const narration = practice.recording?.source;
+  const quietPeriod = backgroundEnded && narration === undefined;
   const countdown = formatSessionCountdown(durationMs, clock.elapsedMs);
-  const activeMode = quietPeriod ? 'Quiet period'
-    : settings.guidance === 'voice' ? 'Voice guidance'
-      : settings.guidance === 'quiet' && !practice.quiet ? 'Quiet meditation' : null;
+  const activeMode = narration !== undefined ? 'Voice guidance'
+    : quietPeriod ? 'Quiet period' : !practice.quiet ? 'Quiet meditation' : null;
   const announcement = complete
     ? 'Practice complete'
     : paused ? 'Practice paused'
-      : quietPeriod ? 'Quiet period'
-        : reading ? `${step.label}. ${step.cue}` : '';
+      : quietPeriod ? 'Quiet period' : '';
 
   useEffect(() => {
     if (!started || !focused || complete || exited.current) return;
 
-    if (quietPeriod) {
+    if (backgroundEnded) {
       if (endedOpeningRun.current === runId) return;
       endedOpeningRun.current = runId;
       selectBackground(null);
-      stopCue();
     } else if (backgroundRun.current !== runId) {
       backgroundRun.current = runId;
       selectBackground(background.source);
     }
-  }, [background.source, complete, focused, quietPeriod, runId, selectBackground, started, stopCue]);
+  }, [background.source, backgroundEnded, complete, focused, runId, selectBackground, started]);
 
   useEffect(() => {
-    if (!started || !focused || complete || quietPeriod || paused || exited.current ||
+    if (!started || !focused || complete || paused || exited.current ||
       narration === undefined || voicedRun.current === runId) return;
 
     const elapsedMs = getElapsedMs();
-    if (elapsedMs >= durationMs || (openingOnly && elapsedMs >= openingMs)) return;
+    if (elapsedMs >= durationMs) return;
     voicedRun.current = runId;
     playCue(narration, elapsedMs);
-  }, [complete, durationMs, focused, getElapsedMs, narration, openingMs, openingOnly, paused, playCue, quietPeriod, runId, started]);
+  }, [complete, durationMs, focused, getElapsedMs, narration, paused, playCue, runId, started]);
 
   useEffect(() => {
     if (!focused || !started || !complete || completedChimeRun.current === runId || exited.current) return;
@@ -266,8 +253,8 @@ function MindfulnessPractice({ practice }: { practice: Mindfulness }) {
                   accent={mood.accent}
                   durationSeconds={durationSeconds}
                   quietOnly={!!practice.quiet}
-                  hasReading={practice.steps.length > 0}
                   narrator={practice.recording?.narrator}
+                  preparation={practice.steps}
                   settings={settings}
                   onChange={changeSettings}
                   preview={activePreview}
@@ -284,37 +271,15 @@ function MindfulnessPractice({ practice }: { practice: Mindfulness }) {
                     </View>
                   ) : (
                     <>
-                      {reading ? (
-                        <>
-                          <Text style={[styles.stepCount, { color: mood.accent }]}>
-                            Step {stepIndex + 1} of {practice.steps.length}
-                          </Text>
-                          <View accessible={false} aria-hidden style={styles.progress}>
-                            {practice.steps.map(({ label }, index) => (
-                              <View
-                                key={label}
-                                style={[
-                                  styles.segment,
-                                  index <= stepIndex && { backgroundColor: mood.accent },
-                                  index < stepIndex && styles.previousSegment,
-                                ]}
-                              />
-                            ))}
-                          </View>
-                          <View accessibilityLiveRegion="polite" style={styles.cue}>
-                            <Text accessibilityRole="header" style={styles.stepTitle}>{step.label}</Text>
-                            <Text style={styles.detail}>{step.cue}</Text>
-                          </View>
-                        </>
-                      ) : activeMode ? (
-                        <Text accessibilityLiveRegion="polite" style={[styles.stepCount, { color: mood.accent }]}>
+                      {activeMode && (
+                        <Text accessibilityLiveRegion="polite" style={[styles.status, { color: mood.accent }]}>
                           {activeMode}
                         </Text>
-                      ) : null}
+                      )}
                       <Text
                         accessibilityRole="timer"
                         accessibilityLabel={paused ? `Paused, ${countdown.label}` : countdown.label}
-                        style={[styles.timer, !reading && styles.largeTimer]}
+                        style={styles.timer}
                       >
                         {paused ? `Paused · ${countdown.text}` : countdown.text}
                       </Text>
@@ -422,14 +387,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 24,
     paddingVertical: 26,
   },
-  stepCount: {
+  status: {
     fontFamily: SwasFonts.strong,
     fontSize: 14,
     textAlign: 'center',
   },
-  progress: { alignSelf: 'center', flexDirection: 'row', gap: 5, width: '66%', maxWidth: 190 },
-  segment: { backgroundColor: 'rgba(255, 247, 252, 0.24)', borderRadius: 3, flex: 1, height: 4 },
-  previousSegment: { opacity: 0.58 },
   cue: { alignSelf: 'stretch', alignItems: 'center', gap: 12 },
   stepTitle: {
     color: SwasColors.cream,
@@ -448,12 +410,12 @@ const styles = StyleSheet.create({
   },
   timer: {
     color: SwasColors.cream,
-    fontFamily: SwasFonts.strong,
-    fontSize: 16,
+    fontFamily: SwasFonts.display,
+    fontSize: 50,
+    lineHeight: 57,
     fontVariant: ['tabular-nums'],
     textAlign: 'center',
   },
-  largeTimer: { fontFamily: SwasFonts.display, fontSize: 50, lineHeight: 57 },
   audioError: { color: SwasColors.cream, fontFamily: SwasFonts.body, textAlign: 'center' },
   actions: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   setupFooter: { backgroundColor: 'rgba(22, 15, 29, 0.92)', paddingHorizontal: 24, paddingVertical: 11 },

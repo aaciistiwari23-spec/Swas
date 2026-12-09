@@ -17,11 +17,27 @@ function practiceHref(practice: Practice): Href {
   return { pathname: '/practice', params: { practiceId: practice.id } };
 }
 
-function practiceDetails(practice: Practice) {
-  if (practice.kind === 'mindfulness' && practice.quiet) return 'Meditation timer · Custom length';
-  const kind = practice.kind === 'breathing' ? 'Breathing' : practice.recording ? 'Spoken meditation' : 'Mindfulness';
-  return `${kind} · ${practice.durationMinutes} min`;
+export function getPracticeFormat(practice: Practice) {
+  if (practice.kind === 'breathing') return 'Breathing';
+  if (practice.quiet || (!practice.recording && !practice.steps.length)) return 'Quiet timer';
+  return practice.recording ? 'Voice guided' : 'Self-guided';
 }
+
+function practiceDetails(practice: Practice) {
+  const format = getPracticeFormat(practice);
+  return format === 'Quiet timer' ? `${format} · Custom length` : `${format} · ${practice.durationMinutes} min`;
+}
+
+function practiceNarrator(practice: Practice) {
+  return practice.kind === 'mindfulness' && !practice.quiet ? practice.recording?.narrator : undefined;
+}
+
+const featuredActions = {
+  Breathing: 'Open practice',
+  'Voice guided': 'Open voice guide',
+  'Quiet timer': 'Set your timer',
+  'Self-guided': 'View setup',
+} as const;
 
 type PracticeCardProps = {
   practice: Practice;
@@ -65,12 +81,14 @@ export function FeaturedPracticeCard({
 }: PracticeCardProps & { artwork: ImageProps['source'] }) {
   const { practice } = props;
   const mood = getMood(practice.mood);
+  const format = getPracticeFormat(practice);
+  const narrator = practiceNarrator(practice);
 
   return (
     <View style={[styles.featured, { backgroundColor: mood.backgroundColor }]}>
       <Link href={practiceHref(practice)} asChild>
         <Pressable
-          accessibilityLabel={`Start ${practice.title}, ${practiceDetails(practice)}`}
+          accessibilityLabel={`${featuredActions[format]}, ${practice.title}, ${practiceDetails(practice)}${narrator ? `, with ${narrator}` : ''}`}
           style={styles.featuredLink}>
           <Image
             accessible={false}
@@ -84,8 +102,9 @@ export function FeaturedPracticeCard({
             <Text style={styles.featuredMeta}>{practiceDetails(practice)}</Text>
             <Text style={styles.featuredTitle}>{practice.title}</Text>
             <Text style={styles.featuredDescription}>{practice.description}</Text>
+            {narrator && <Text style={styles.featuredNarrator}>{`With ${narrator}`}</Text>}
             <View style={styles.featuredAction}>
-              <Text style={styles.featuredActionLabel}>Start practice</Text>
+              <Text style={styles.featuredActionLabel}>{featuredActions[format]}</Text>
               <Text aria-hidden style={styles.featuredArrow}>→</Text>
             </View>
           </View>
@@ -99,12 +118,13 @@ export function FeaturedPracticeCard({
 export function PracticeLibraryCard(props: PracticeCardProps) {
   const { practice } = props;
   const mood = getMood(practice.mood);
+  const narrator = practiceNarrator(practice);
 
   return (
     <View style={styles.card}>
       <Link href={practiceHref(practice)} asChild>
         <Pressable
-          accessibilityLabel={`${practice.title}, ${practiceDetails(practice)}`}
+          accessibilityLabel={`${practice.title}, ${practiceDetails(practice)}${narrator ? `, with ${narrator}` : ''}`}
           style={styles.cardLink}>
           <Image
             accessible={false}
@@ -117,6 +137,7 @@ export function PracticeLibraryCard(props: PracticeCardProps) {
             <Text style={styles.cardMeta}>{practiceDetails(practice)}</Text>
             <Text style={styles.cardTitle}>{practice.title}</Text>
             <Text style={styles.cardDescription}>{practice.description}</Text>
+            {narrator && <Text style={styles.cardNarrator}>{`With ${narrator}`}</Text>}
           </View>
         </Pressable>
       </Link>
@@ -164,6 +185,7 @@ const styles = StyleSheet.create({
     lineHeight: 21,
     color: SwasColors.cream,
   },
+  featuredNarrator: { fontFamily: SwasFonts.strong, fontSize: 13, color: SwasColors.cream },
   featuredAction: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -233,6 +255,7 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     color: SwasColors.ink,
   },
+  cardNarrator: { fontFamily: SwasFonts.strong, fontSize: 12, color: SwasColors.plum },
   favoriteButton: {
     alignItems: 'center',
     justifyContent: 'center',

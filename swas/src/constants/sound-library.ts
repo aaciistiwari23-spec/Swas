@@ -21,6 +21,7 @@ export const BACKGROUND_TRACKS = [
   { id: 'gentle-rain', label: 'Rain', description: 'A steady shower', source: require('@/assets/audio/gentle-rain.mp3') },
   { id: 'woodland-creek', label: 'Woodland creek', description: 'Water flowing over stones', source: require('@/assets/audio/woodland-creek.mp3') },
   { id: 'morning-birds', label: 'Birdsong', description: 'A recording of birds outdoors', source: require('@/assets/audio/morning-birds.mp3') },
+  { id: 'space-waves', label: 'Space waves', description: 'Cassini’s magnetic measurements near Saturn’s moon Enceladus, made audible', source: require('@/assets/audio/space-waves.mp3') },
 ] as const satisfies readonly SoundOption[];
 
 export const ENDING_CHIMES = [
