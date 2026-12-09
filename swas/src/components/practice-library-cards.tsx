@@ -18,7 +18,8 @@ function practiceHref(practice: Practice): Href {
 }
 
 function practiceDetails(practice: Practice) {
-  const kind = practice.kind === 'breathing' ? 'Breathing' : 'Mindfulness';
+  if (practice.kind === 'mindfulness' && practice.quiet) return 'Meditation timer · Custom length';
+  const kind = practice.kind === 'breathing' ? 'Breathing' : practice.recording ? 'Spoken meditation' : 'Mindfulness';
   return `${kind} · ${practice.durationMinutes} min`;
 }
 

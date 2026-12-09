@@ -15,7 +15,9 @@ npx expo start
 - Scan the QR code to open Swas on a phone using a compatible Expo Go build. Keep the terminal running while testing.
 - Press `i` for a configured iOS simulator on macOS or `a` for a configured Android emulator.
 
-Swas keeps routines, favorites, preferences, and completed sessions in local app or browser storage. Each device or browser profile has its own history. Browser sound starts when you select a sound inside the session.
+Swas keeps routines, favorites, preferences, and completed sessions in local app or browser storage. Each device or browser profile has its own history. Breathing sessions can play a synchronized breath cue and a separate background track. On the web, tap a sound or **Play selected sounds** to start the saved mix.
+
+In **Library → Meditation**, choose a written or recorded guide, or set up **Quiet meditation** with a custom timer. Play background music throughout or at the opening, then select an optional chime to finish. The timer plays its ending chime while Swas is open and active. See **Audio credits** in the Library for recordings, creators, licenses, and edits.
 
 ## Verify a build
 

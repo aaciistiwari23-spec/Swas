@@ -1,4 +1,4 @@
-import { useIsFocused } from 'expo-router';
+import { Link, useIsFocused } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useState } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View, useWindowDimensions } from 'react-native';
@@ -11,10 +11,12 @@ import { SwasColors, SwasFonts } from '@/constants/swas-theme';
 import { useHydrated } from '@/hooks/use-hydrated';
 import { useSwas } from '@/state/swas-store';
 
-type Filter = PracticeGoal | 'all' | 'favorites';
+type Filter = PracticeGoal | 'all' | 'breathing' | 'mindfulness' | 'favorites';
 
 const filters: { id: Filter; label: string }[] = [
   { id: 'all', label: 'All' },
+  { id: 'mindfulness', label: 'Meditation' },
+  { id: 'breathing', label: 'Breathing' },
   { id: 'rest', label: 'Rest' },
   { id: 'reset', label: 'Reset' },
   { id: 'focus', label: 'Focus' },
@@ -23,7 +25,9 @@ const filters: { id: Filter; label: string }[] = [
 
 function matchesQuery(practice: Practice, queryWords: string[]) {
   const mood = getMood(practice.mood).name;
-  const searchText = [practice.title, practice.description, practice.kind, practice.goal, mood]
+  const category = practice.kind === 'mindfulness' ? 'meditation mindfulness' : 'breathing breathwork pranayama';
+  const guide = practice.kind === 'mindfulness' && practice.recording ? `recorded voice ${practice.recording.narrator}` : '';
+  const searchText = [practice.title, practice.description, category, guide, practice.goal, mood]
     .join(' ')
     .toLowerCase();
   return queryWords.every((word) => searchText.includes(word));
@@ -45,7 +49,7 @@ export default function PracticeLibraryScreen() {
   const visiblePractices = PRACTICES.filter((practice) => {
     const matchesFilter = filter === 'all' || (filter === 'favorites'
       ? favorites.includes(practice.id)
-      : practice.goal === filter);
+      : practice.kind === filter || practice.goal === filter);
     return practice !== featured && matchesFilter && matchesQuery(practice, queryWords);
   });
 
@@ -170,6 +174,7 @@ export default function PracticeLibraryScreen() {
               </>
             )}
           </View>
+          <Link href="/audio-credits" style={styles.creditsLink}>Audio credits</Link>
         </View>
       </ScrollView>
     </SafeAreaView>
@@ -186,6 +191,14 @@ const styles = StyleSheet.create({
     paddingBottom: 26,
   },
   content: { width: '100%', maxWidth: 850, gap: 20 },
+  creditsLink: {
+    alignSelf: 'flex-start',
+    color: SwasColors.plum,
+    paddingVertical: 12,
+    fontFamily: SwasFonts.strong,
+    fontSize: 15,
+    textDecorationLine: 'underline',
+  },
   heading: {
     fontFamily: SwasFonts.display,
     fontSize: 52,

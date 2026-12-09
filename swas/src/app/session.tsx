@@ -17,6 +17,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import BreathingCue from '@/components/breathing-cue';
+import { BreathingSoundMixer } from '@/components/breathing-sound-mixer';
 import MoodAtmosphere from '@/components/mood-atmosphere';
 import {
   type BreathingPlan,
@@ -28,19 +29,14 @@ import {
 import { getCueStyle, type CueStyleId } from '@/constants/cue-styles';
 import { getMood, type Mood } from '@/constants/moods';
 import { getPractice } from '@/constants/practices';
+import { getBackgroundTrack, getBreathCue, type BackgroundTrackId, type BreathCueId } from '@/constants/sound-library';
 import { SwasColors, SwasFonts } from '@/constants/swas-theme';
 import { usePhaseHaptics } from '@/hooks/use-phase-haptics';
-import { type SoundChoice, useSessionAudio } from '@/hooks/use-session-audio';
+import { useSessionAudio } from '@/hooks/use-session-audio';
 import { formatSessionCountdown, useSessionClock, useSessionReducedMotion } from '@/hooks/use-session-clock';
 import { useSwas } from '@/state/swas-store';
 
 const SECOND = 1_000;
-const SOUNDS: { value: SoundChoice; label: string }[] = [
-  { value: 'breath', label: 'Breath' },
-  { value: 'nature', label: 'Nature' },
-  { value: 'bowl', label: 'Singing bowl' },
-  { value: 'flute', label: 'Flute' },
-];
 const FRAME_SPACING_MS = 500;
 const easeBreath = Easing.inOut(Easing.sin);
 
@@ -108,7 +104,19 @@ function SessionScreen({ cue, historyTitle, mood, practiceId, settings, title }:
   const router = useRouter();
   const focused = useIsFocused();
   const { width, height } = useWindowDimensions();
-  const { recordSession, soundLevel, setSoundLevel, hapticsEnabled, setHapticsEnabled } = useSwas();
+  const {
+    recordSession,
+    breathCueId,
+    setBreathCueId,
+    backgroundTrackId,
+    setBackgroundTrackId,
+    breathCueLevel,
+    setBreathCueLevel,
+    backgroundLevel,
+    setBackgroundLevel,
+    hapticsEnabled,
+    setHapticsEnabled,
+  } = useSwas();
   const [plan] = useState(() => createBreathingPlan(settings));
   const reduceMotion = useSessionReducedMotion();
   const [timeline] = useState(() => new Animated.Value(0));
@@ -131,14 +139,20 @@ function SessionScreen({ cue, historyTitle, mood, practiceId, settings, title }:
   }, [plan]);
   const clock = useSessionClock({ durationMs: plan.durationMs, focused, getNextCueDelay, onComplete });
   const { runId, complete, elapsedMs, paused, getElapsedMs } = clock;
-  const { sound, selectSound, pauseSound, resumeSound, stopSound, soundError } = useSessionAudio({
+  const {
+    breathCue, background, selectBreathCue, selectBackground, pauseAudio, resumeAudio, stopAudio, audioError,
+  } = useSessionAudio({
     runId,
     active: focused && !complete,
     paused,
     getElapsedMs,
     plan,
-    soundLevel,
+    breathCueLevel,
+    backgroundLevel,
   });
+  const selectedBreathCue = getBreathCue(breathCueId);
+  const selectedBackground = getBackgroundTrack(backgroundTrackId);
+  const savedSoundsWaiting = breathCue !== selectedBreathCue.source || background !== selectedBackground.source;
   const { phase } = getBreathPhase(plan, elapsedMs);
   usePhaseHaptics(phase.id, hapticsEnabled, focused && !paused && !complete);
   const sessionPrompt = complete ? 'Session complete' : phase.label;
@@ -207,23 +221,44 @@ function SessionScreen({ cue, historyTitle, mood, practiceId, settings, title }:
 
   const endSession = () => {
     clock.pause();
-    stopSound();
+    stopAudio();
     if (practiceId) router.dismissTo('/library');
     else router.dismissTo('/');
   };
 
   const restartSession = () => {
-    stopSound();
+    stopAudio();
     clock.restart();
   };
 
   const togglePause = () => {
     if (paused) {
-      if (clock.resume()) resumeSound();
+      if (clock.resume()) resumeAudio();
     } else {
       clock.pause();
-      pauseSound();
+      pauseAudio();
     }
+  };
+
+  const chooseBreathCue = (id: BreathCueId) => {
+    setBreathCueId(id);
+    selectBreathCue(getBreathCue(id).source);
+  };
+
+  const chooseBackground = (id: BackgroundTrackId) => {
+    setBackgroundTrackId(id);
+    selectBackground(getBackgroundTrack(id).source);
+  };
+
+  const playSelectedSounds = () => {
+    selectBreathCue(selectedBreathCue.source);
+    selectBackground(selectedBackground.source);
+  };
+
+  const turnBothOff = () => {
+    stopAudio();
+    setBreathCueId('none');
+    setBackgroundTrackId('none');
   };
 
   return (
@@ -234,8 +269,8 @@ function SessionScreen({ cue, historyTitle, mood, practiceId, settings, title }:
       <SafeAreaView style={styles.safeArea}>
         <ScrollView
           bounces={false}
+          style={styles.scroll}
           contentContainerStyle={styles.scrollContent}
-          showsVerticalScrollIndicator={false}
         >
           <View style={styles.frame}>
             <Text accessibilityRole="header" style={styles.mood}>{title}</Text>
@@ -266,162 +301,49 @@ function SessionScreen({ cue, historyTitle, mood, practiceId, settings, title }:
               )}
             </View>
 
-            {soundError && !complete ? (
-              <Text accessibilityLiveRegion="polite" style={styles.soundError}>
-                {soundError}
-              </Text>
-            ) : null}
-
-            <View style={styles.controls}>
-              {!complete ? (
-                <View style={styles.soundscapePicker}>
-                  <View style={styles.soundHeadingRow}>
-                    <Text style={styles.audioHeading}>Session sound</Text>
-                    {sound !== null ? (
-                      <Pressable
-                        accessibilityRole="button"
-                        onPress={stopSound}
-                        style={({ pressed }) => [styles.mute, pressed && styles.pressed]}
-                      >
-                        <Text style={[styles.controlLabel, { color: mood.accent }]}>Mute</Text>
-                      </Pressable>
-                    ) : null}
-                  </View>
-                  <View
-                    accessibilityLabel="Session sound"
-                    accessibilityRole="radiogroup"
-                    style={styles.soundscapes}
-                  >
-                    {SOUNDS.map(({ value, label }) => (
-                      <Pressable
-                        key={value}
-                        accessibilityLabel={label}
-                        accessibilityRole="radio"
-                        aria-checked={sound === value}
-                        onPress={() => selectSound(value)}
-                        style={({ pressed }) => [
-                          styles.soundscape,
-                          sound === value && [styles.selected, accentBorder],
-                          pressed && styles.pressed,
-                        ]}
-                      >
-                        <Text style={styles.soundscapeLabel}>{label}</Text>
-                      </Pressable>
-                    ))}
-                  </View>
-                  <SessionSoundSettings
-                    accent={mood.accent}
-                    level={soundLevel}
-                    onChangeLevel={setSoundLevel}
-                    hapticsEnabled={hapticsEnabled}
-                    onChangeHaptics={setHapticsEnabled}
-                  />
-                </View>
-              ) : null}
-
-              <View style={styles.actionRow}>
-                {complete ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={restartSession}
-                    style={({ pressed }) => [styles.control, accentBorder, pressed && styles.pressed]}
-                  >
-                    <Text style={styles.controlLabel}>Begin again</Text>
-                  </Pressable>
-                ) : (
-                  <Pressable
-                    accessibilityRole="button"
-                    onPress={togglePause}
-                    style={({ pressed }) => [styles.control, accentBorder, pressed && styles.pressed]}
-                  >
-                    <Text style={styles.controlLabel}>{paused ? 'Resume' : 'Pause'}</Text>
-                  </Pressable>
-                )}
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={endSession}
-                  style={({ pressed }) => [styles.control, pressed && styles.pressed]}
-                >
-                  <Text style={styles.controlLabel}>
-                    {complete ? (practiceId ? 'Back to library' : 'Back to moods') : 'End session'}
-                  </Text>
-                </Pressable>
-              </View>
-            </View>
+            {!complete && (
+              <BreathingSoundMixer
+                accent={mood.accent}
+                breath={{
+                  id: selectedBreathCue.id,
+                  onSelect: chooseBreathCue,
+                  volume: breathCueLevel,
+                  onVolumeChange: setBreathCueLevel,
+                }}
+                background={{
+                  id: selectedBackground.id,
+                  onSelect: chooseBackground,
+                  volume: backgroundLevel,
+                  onVolumeChange: setBackgroundLevel,
+                }}
+                hapticsEnabled={hapticsEnabled}
+                onChangeHaptics={setHapticsEnabled}
+                onPlaySelected={!paused && savedSoundsWaiting ? playSelectedSounds : undefined}
+                onTurnBothOff={turnBothOff}
+                audioError={audioError}
+              />
+            )}
           </View>
         </ScrollView>
-      </SafeAreaView>
-    </View>
-  );
-}
-
-type SessionSoundSettingsProps = {
-  accent: string;
-  level: number;
-  onChangeLevel: (level: number) => void;
-  hapticsEnabled: boolean;
-  onChangeHaptics: (enabled: boolean) => void;
-};
-
-function SessionSoundSettings({
-  accent, level, onChangeLevel, hapticsEnabled, onChangeHaptics,
-}: SessionSoundSettingsProps) {
-  const [expanded, setExpanded] = useState(false);
-  const percent = Math.round(level * 100);
-  const canUseHaptics = Platform.OS === 'ios' || Platform.OS === 'android';
-
-  return (
-    <View style={styles.soundSettings}>
-      <Pressable
-        accessibilityRole="button"
-        aria-expanded={expanded}
-        onPress={() => setExpanded(!expanded)}
-        style={({ pressed }) => [styles.settingsRow, pressed && styles.pressed]}
-      >
-        <Text style={styles.settingLabel}>Sound &amp; haptics</Text>
-        <Text aria-hidden style={[styles.settingLabel, { color: accent }]}>{expanded ? '−' : '+'}</Text>
-      </Pressable>
-      {expanded && (
-        <>
-          <View style={styles.settingsRow}>
-            <Text style={styles.settingLabel}>Volume</Text>
-            <View style={styles.volumeControl}>
-              <Pressable
-                accessibilityLabel="Decrease volume"
-                accessibilityRole="button"
-                disabled={percent === 0}
-                onPress={() => onChangeLevel(Math.max(0, percent - 10) / 100)}
-                style={({ pressed }) => [styles.volumeButton, percent === 0 && styles.disabled, pressed && styles.pressed]}
-              >
-                <Text aria-hidden style={[styles.settingLabel, { color: accent }]}>−</Text>
-              </Pressable>
-              <Text accessibilityLiveRegion="polite" style={styles.volumeValue}>{percent}%</Text>
-              <Pressable
-                accessibilityLabel="Increase volume"
-                accessibilityRole="button"
-                disabled={percent === 100}
-                onPress={() => onChangeLevel(Math.min(100, percent + 10) / 100)}
-                style={({ pressed }) => [styles.volumeButton, percent === 100 && styles.disabled, pressed && styles.pressed]}
-              >
-                <Text aria-hidden style={[styles.settingLabel, { color: accent }]}>+</Text>
-              </Pressable>
-            </View>
-          </View>
+        <View style={styles.actionRow}>
           <Pressable
-            accessibilityLabel="Haptics"
-            accessibilityRole="switch"
-            aria-checked={canUseHaptics && hapticsEnabled}
-            disabled={!canUseHaptics}
-            onPress={() => onChangeHaptics(!hapticsEnabled)}
-            style={({ pressed }) => [styles.settingsRow, pressed && styles.pressed]}
+            accessibilityRole="button"
+            onPress={complete ? restartSession : togglePause}
+            style={({ pressed }) => [styles.control, accentBorder, pressed && styles.pressed]}
           >
-            <Text style={styles.settingLabel}>Haptics</Text>
-            <Text style={[styles.settingLabel, { color: accent }]}>
-              {canUseHaptics ? (hapticsEnabled ? 'On' : 'Off') : 'Mobile only'}
+            <Text style={styles.controlLabel}>{complete ? 'Begin again' : paused ? 'Resume' : 'Pause'}</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            onPress={endSession}
+            style={({ pressed }) => [styles.control, pressed && styles.pressed]}
+          >
+            <Text style={styles.controlLabel}>
+              {complete ? (practiceId ? 'Back to library' : 'Back to moods') : 'End session'}
             </Text>
           </Pressable>
-        </>
-      )}
+        </View>
+      </SafeAreaView>
     </View>
   );
 }
@@ -433,6 +355,7 @@ const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
   },
+  scroll: { flex: 1 },
   scrollContent: {
     flexGrow: 1,
   },
@@ -443,7 +366,7 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
     paddingHorizontal: 24,
     paddingTop: 18,
-    paddingBottom: 18,
+    paddingBottom: 10,
   },
   mood: {
     color: SwasColors.cream,
@@ -482,19 +405,16 @@ const styles = StyleSheet.create({
     fontSize: 16,
     textAlign: 'center',
   },
-  soundError: {
-    color: SwasColors.cream,
-    fontFamily: SwasFonts.body,
-    textAlign: 'center',
-    paddingBottom: 8,
-  },
-  controls: {
-    gap: 10,
-  },
   actionRow: {
+    alignSelf: 'center',
+    width: '100%',
+    maxWidth: 560,
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 8,
+    paddingHorizontal: 24,
+    paddingTop: 5,
+    paddingBottom: 14,
   },
   control: {
     flex: 1,
@@ -514,99 +434,6 @@ const styles = StyleSheet.create({
     fontFamily: SwasFonts.strong,
     fontSize: 15,
     textAlign: 'center',
-  },
-  soundscapePicker: {
-    paddingHorizontal: 8,
-    paddingBottom: 6,
-    borderRadius: 22,
-    borderWidth: 1,
-    borderColor: 'rgba(255, 243, 249, 0.28)',
-    backgroundColor: 'rgba(22, 17, 31, 0.84)',
-  },
-  soundHeadingRow: {
-    minHeight: 44,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  audioHeading: {
-    color: SwasColors.cream,
-    fontFamily: SwasFonts.strong,
-    fontSize: 14,
-    marginLeft: 6,
-  },
-  mute: {
-    minHeight: 44,
-    minWidth: 56,
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderRadius: 18,
-  },
-  soundSettings: {
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: 'rgba(255, 243, 249, 0.24)',
-    marginTop: 5,
-  },
-  settingsRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 6,
-    minHeight: 44,
-    paddingHorizontal: 8,
-    borderRadius: 12,
-  },
-  settingLabel: {
-    color: SwasColors.cream,
-    fontFamily: SwasFonts.strong,
-    fontSize: 14,
-  },
-  volumeControl: {
-    alignItems: 'center',
-    flexDirection: 'row',
-  },
-  volumeButton: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    minWidth: 44,
-    minHeight: 44,
-    borderRadius: 12,
-  },
-  volumeValue: {
-    color: SwasColors.cream,
-    fontFamily: SwasFonts.body,
-    fontSize: 14,
-    fontVariant: ['tabular-nums'],
-    minWidth: 42,
-    textAlign: 'center',
-  },
-  disabled: { opacity: 0.48 },
-  soundscapes: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 3,
-  },
-  soundscape: {
-    flexGrow: 1,
-    flexBasis: '22%',
-    minHeight: 44,
-    justifyContent: 'center',
-    alignItems: 'center',
-    paddingHorizontal: 4,
-    paddingVertical: 8,
-    borderRadius: 18,
-    borderWidth: 1,
-    borderColor: 'transparent',
-  },
-  soundscapeLabel: {
-    color: SwasColors.cream,
-    fontFamily: SwasFonts.body,
-    fontSize: 14,
-    textAlign: 'center',
-  },
-  selected: {
-    backgroundColor: '#4a4056',
   },
   pressed: {
     backgroundColor: '#3d3647',

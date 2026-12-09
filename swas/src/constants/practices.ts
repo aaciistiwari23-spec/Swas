@@ -14,7 +14,12 @@ type PracticeDetails = {
 
 export type Practice = PracticeDetails & (
   | { kind: 'breathing'; settings: BreathingSettings }
-  | { kind: 'mindfulness'; steps: { label: string; cue: string }[] }
+  | {
+    kind: 'mindfulness';
+    steps: { label: string; cue: string }[];
+    quiet?: true;
+    recording?: { source: number; narrator: string; durationSeconds?: number };
+  }
 );
 
 export const PRACTICES: readonly Practice[] = [
@@ -31,6 +36,32 @@ export const PRACTICES: readonly Practice[] = [
       { label: 'Listen and notice', cue: 'Listen for one sound nearby and one farther away. Notice when each sound changes or fades.' },
       { label: 'Look ahead', cue: 'Let your eyes rest on something near you. Choose one small thing you’d like to do when this pause ends.' },
     ],
+  },
+  {
+    id: 'quiet-meditation',
+    title: 'Quiet meditation',
+    description: 'Set your own duration, start with music if you like, and choose a closing chime.',
+    mood: 'drift',
+    durationMinutes: 5,
+    goal: 'rest',
+    kind: 'mindfulness',
+    quiet: true,
+    steps: [],
+  },
+  {
+    id: 'mindfulness-of-the-breath',
+    title: 'Mindfulness of the breath',
+    description: 'A spoken introduction, a short practice of noticing the breath, and a closing reflection.',
+    mood: 'ground',
+    durationMinutes: 12,
+    goal: 'focus',
+    kind: 'mindfulness',
+    recording: {
+      source: require('@/assets/audio/mindful-breath-guide.mp3'),
+      narrator: 'Venerable Lozang Yonten',
+      durationSeconds: 740,
+    },
+    steps: [],
   },
   {
     id: 'evening-exhale',

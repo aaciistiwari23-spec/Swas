@@ -8,6 +8,7 @@ import {
 } from '@/constants/breathing-session';
 import { isCueStyle, type CueStyleId } from '@/constants/cue-styles';
 import { getMood, isMoodId, type MoodId } from '@/constants/moods';
+import { getBackgroundTrack, getBreathCue, type BackgroundTrackId, type BreathCueId } from '@/constants/sound-library';
 
 export type CompletedSession = {
   id: string;
@@ -33,7 +34,10 @@ type SwasData = {
   sessionSettings: BreathingSettings;
   moodId: MoodId;
   cueStyle: CueStyleId | null;
-  soundLevel: number;
+  breathCueId: BreathCueId;
+  backgroundTrackId: BackgroundTrackId;
+  breathCueLevel: number;
+  backgroundLevel: number;
   hapticsEnabled: boolean;
   routines: SavedRoutine[];
 };
@@ -47,7 +51,10 @@ type SwasStore = SwasData & {
   setSessionSettings: (settings: BreathingSettings) => void;
   setMoodId: (moodId: MoodId) => void;
   setCueStyle: (cueStyle: CueStyleId | null) => void;
-  setSoundLevel: (soundLevel: number) => void;
+  setBreathCueId: (id: BreathCueId) => void;
+  setBackgroundTrackId: (id: BackgroundTrackId) => void;
+  setBreathCueLevel: (level: number) => void;
+  setBackgroundLevel: (level: number) => void;
   setHapticsEnabled: (hapticsEnabled: boolean) => void;
   saveRoutine: (routine: Omit<SavedRoutine, 'id'>) => void;
   removeRoutine: (id: string) => void;
@@ -62,7 +69,10 @@ const initialData: SwasData = {
   sessionSettings: DEFAULT_BREATHING_SETTINGS,
   moodId: 'unwind',
   cueStyle: null,
-  soundLevel: 0.85,
+  breathCueId: 'none',
+  backgroundTrackId: 'none',
+  breathCueLevel: 0.8,
+  backgroundLevel: 0.35,
   hapticsEnabled: false,
   routines: [],
 };
@@ -85,10 +95,10 @@ function isCompletedSession(value: unknown): value is CompletedSession {
   );
 }
 
-function normalizeSoundLevel(value: unknown) {
+function normalizeSoundLevel(value: unknown, fallback: number) {
   return typeof value === 'number' && Number.isFinite(value)
     ? Math.round(Math.min(1, Math.max(0, value)) * 100) / 100
-    : initialData.soundLevel;
+    : fallback;
 }
 
 function normalizeRoutineName(name: string) {
@@ -118,7 +128,7 @@ function readRoutines(value: unknown): SavedRoutine[] {
 
 function readData(stored: string | null): SwasData {
   if (!stored) return initialData;
-  const data = JSON.parse(stored) as Partial<SwasData> | null;
+  const data = JSON.parse(stored) as (Partial<SwasData> & { soundLevel?: unknown }) | null;
   if (!data || typeof data !== 'object') return initialData;
 
   const sessions = Array.isArray(data.sessions) ? data.sessions.filter(isCompletedSession) : [];
@@ -134,7 +144,10 @@ function readData(stored: string | null): SwasData {
     sessionSettings: parseBreathingSettings(data.sessionSettings ?? {}),
     moodId: getMood(data.moodId).id,
     cueStyle: isCueStyle(data.cueStyle) ? data.cueStyle : null,
-    soundLevel: normalizeSoundLevel(data.soundLevel),
+    breathCueId: getBreathCue(data.breathCueId).id,
+    backgroundTrackId: getBackgroundTrack(data.backgroundTrackId).id,
+    breathCueLevel: normalizeSoundLevel(data.breathCueLevel ?? data.soundLevel, initialData.breathCueLevel),
+    backgroundLevel: normalizeSoundLevel(data.backgroundLevel, initialData.backgroundLevel),
     hapticsEnabled: data.hapticsEnabled === true,
     routines: readRoutines(data.routines),
   };
@@ -215,9 +228,22 @@ export function SwasStoreProvider({ children }: { children: ReactNode }) {
     update((current) => current.cueStyle === cueStyle ? current : { ...current, cueStyle });
   }, [update]);
 
-  const setSoundLevel = useCallback((value: number) => {
-    const soundLevel = normalizeSoundLevel(value);
-    update((current) => current.soundLevel === soundLevel ? current : { ...current, soundLevel });
+  const setBreathCueId = useCallback((breathCueId: BreathCueId) => {
+    update((current) => current.breathCueId === breathCueId ? current : { ...current, breathCueId });
+  }, [update]);
+
+  const setBackgroundTrackId = useCallback((backgroundTrackId: BackgroundTrackId) => {
+    update((current) => current.backgroundTrackId === backgroundTrackId ? current : { ...current, backgroundTrackId });
+  }, [update]);
+
+  const setBreathCueLevel = useCallback((value: number) => {
+    const breathCueLevel = normalizeSoundLevel(value, initialData.breathCueLevel);
+    update((current) => current.breathCueLevel === breathCueLevel ? current : { ...current, breathCueLevel });
+  }, [update]);
+
+  const setBackgroundLevel = useCallback((value: number) => {
+    const backgroundLevel = normalizeSoundLevel(value, initialData.backgroundLevel);
+    update((current) => current.backgroundLevel === backgroundLevel ? current : { ...current, backgroundLevel });
   }, [update]);
 
   const setHapticsEnabled = useCallback((hapticsEnabled: boolean) => {
@@ -246,7 +272,10 @@ export function SwasStoreProvider({ children }: { children: ReactNode }) {
       setSessionSettings,
       setMoodId,
       setCueStyle,
-      setSoundLevel,
+      setBreathCueId,
+      setBackgroundTrackId,
+      setBreathCueLevel,
+      setBackgroundLevel,
       setHapticsEnabled,
       saveRoutine,
       removeRoutine,
